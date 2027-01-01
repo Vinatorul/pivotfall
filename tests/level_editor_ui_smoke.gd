@@ -36,6 +36,7 @@ func _run() -> void:
 	await _test_validation(editor)
 	await _test_file_error_notice(editor)
 	await _test_file_commands(editor)
+	await _test_keyboard_history(editor)
 	await _test_playtest_return(editor)
 	editor.queue_free()
 	await editor.tree_exited
@@ -347,6 +348,37 @@ func _test_import_confirmation(editor: LevelEditor) -> void:
 	_expect(editor.draft.to_dictionary() == exported.get("data", {})
 		and not editor.draft.is_dirty(), "Confirmed Import did not reopen the exported user copy.")
 	editor.call("_close_panel")
+
+
+func _test_keyboard_history(editor: LevelEditor) -> void:
+	var draft := editor.draft
+	var original := draft.to_dictionary()
+	var patrol := draft.find_first_object_of_type("patrol_enemy")
+	editor.call("_select_object", patrol["id"])
+	editor.canvas.grab_focus()
+	await _press_key(KEY_RIGHT)
+	var moved := draft.to_dictionary()
+	_expect(moved != original and draft.is_dirty(), "Moving the patrol left the level clean.")
+	await _press_key(KEY_S, true)
+	_expect(not draft.is_dirty(), "Ctrl+S left the saved level dirty.")
+	await _press_key(KEY_Z, true)
+	_expect(draft.to_dictionary() == original and draft.is_dirty(), "Ctrl+Z failed after saving.")
+	var stored := LEVEL_STORAGE.load_user_level(temporary_level_id)
+	_expect(stored.get("data") == moved, "Undo changed the saved file.")
+	await _press_key(KEY_Y, true)
+	_expect(
+		draft.to_dictionary() == moved and not draft.is_dirty(),
+		"Ctrl+Y did not restore the clean saved version."
+	)
+	await _press_key(KEY_Z, true)
+	await _press_key(KEY_LEFT)
+	var changed := draft.to_dictionary()
+	_expect(
+		changed != original and changed != moved and editor.redo_button.disabled,
+		"A new move after Undo did not disable Redo."
+	)
+	await _press_key(KEY_Y, true)
+	_expect(draft.to_dictionary() == changed, "Ctrl+Y restored a discarded edit.")
 
 
 func _test_playtest_return(editor: LevelEditor) -> void:

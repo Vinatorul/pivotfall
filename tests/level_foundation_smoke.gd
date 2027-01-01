@@ -31,6 +31,7 @@ func _run() -> void:
 	_test_codec_round_trip()
 	_test_invalid_data()
 	await _test_runtime_snapshot_and_idle()
+	await _test_attack_cooldown()
 	await _test_real_attack_clears_level()
 	await _test_player_fall_reloads_level()
 	await _test_manual_restart()
@@ -283,6 +284,25 @@ func _test_runtime_snapshot_and_idle() -> void:
 
 	foreign_enemy.queue_free()
 	await process_frame
+	await _cleanup_current_scene()
+
+
+func _test_attack_cooldown() -> void:
+	var arena := await _create_runtime() as LevelRuntimeArena
+	var player := arena.get_level_object("player_start") as Player
+	await _press_physical_key(KEY_X)
+	_expect(player.attack_area.monitoring, "X did not start an attack.")
+	await create_timer(player.attack_active_time, false, true).timeout
+	_expect(
+		not player.attack_area.monitoring and player.attack_cooldown_remaining > 0.0,
+		"The attack did not leave a cooldown after its hitbox closed."
+	)
+	await _press_physical_key(KEY_J)
+	_expect(not player.attack_area.monitoring, "J bypassed the cooldown after X.")
+	await create_timer(player.attack_cooldown_remaining, false, true).timeout
+	_expect(not player.attack_area.monitoring, "An early attack was queued until cooldown ended.")
+	await _press_physical_key(KEY_J)
+	_expect(player.attack_area.monitoring, "J did not start an attack after cooldown.")
 	await _cleanup_current_scene()
 
 

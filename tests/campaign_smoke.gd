@@ -60,6 +60,8 @@ func _run() -> void:
 		await _cleanup_current_scene()
 		await _test_runtime_catalog_titles(campaign_result["entries"])
 		await _cleanup_current_scene()
+		await _test_tracked_campaign(campaign_result["entries"])
+		await _cleanup_current_scene()
 		await _test_replay_lifecycle(campaign_result)
 
 	await _cleanup_current_scene()
@@ -704,6 +706,44 @@ func _test_runner_lifecycle(campaign_result: Dictionary) -> void:
 	_expect_selector_id("arena_01_data")
 	if not await _wait_for_intro_end(runner):
 		_expect(false, "New campaign Arena 01 intro did not finish.")
+
+
+func _test_tracked_campaign(entries: Array[Dictionary]) -> void:
+	if not progress_store.begin_new_game(entries)["ok"]:
+		_expect(false, "Could not start a tracked campaign.")
+		return
+	var runner := RUNNER_SCENE.instantiate() as CampaignRunner
+	runner.intro_duration = 0.01
+	root.add_child(runner)
+	current_scene = runner
+
+	for level_id: String in EXPECTED_LEVEL_IDS:
+		if not await _wait_for_runtime(runner, level_id):
+			_expect(false, "Campaign did not advance to %s." % level_id)
+			return
+		if not await _wait_for_intro_end(runner):
+			_expect(false, "Campaign did not start gameplay for %s." % level_id)
+			return
+		_expect_checkpoint(entries, level_id, false)
+		runner.current_runtime.clear_restart_delay = 0.01
+		_clear_runtime_enemies(runner.current_runtime)
+
+	_expect(await _wait_for_completion(runner), "Clearing the last arena did not end the campaign.")
+	_expect_checkpoint(entries, EXPECTED_LEVEL_IDS[-1], true)
+
+
+func _expect_checkpoint(entries: Array[Dictionary], level_id: String, completed: bool) -> void:
+	var saved := progress_store.load_progress(entries)
+	_expect(
+		(
+			bool(saved["ok"])
+			and bool(saved["exists"])
+			and saved["data"]["current_level_id"] == level_id
+			and saved["data"]["highest_unlocked_level_id"] == level_id
+			and saved["data"]["completed"] == completed
+		),
+		"Wrong campaign checkpoint for %s (completed: %s)." % [level_id, completed]
+	)
 
 
 func _test_replay_lifecycle(campaign_result: Dictionary) -> void:
