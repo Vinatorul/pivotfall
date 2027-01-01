@@ -55,7 +55,7 @@ const PRESSURE_PLATE_HEIGHT := 20
 const MIN_PRESSURE_PLATE_WIDTH := 40
 const CATAPULT_SIZE := Vector2i(180, 20)
 const CATAPULT_MINIMUM_Y := 94
-const VERTICAL_PLATFORM_SIZE := Vector2i(80, 20)
+const VERTICAL_PLATFORM_SIZE := OBJECT_CATALOG.VERTICAL_PLATFORM_SIZE
 const VERTICAL_PLATFORM_TRAVEL := 136
 const VERTICAL_PLATFORM_MINIMUM_Y := 82
 const HINGE_RADIUS := 18
@@ -1250,6 +1250,10 @@ static func _validate_spike_trap_placements(
 			if other_index == spike_index:
 				continue
 			var other: Dictionary = objects[other_index]
+			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+				var point: Array = other["position"]
+				if OBJECT_CATALOG.spikes_on_lift(spike_rect, Vector2(point[0], point[1])):
+					continue
 			var other_rect := Rect2()
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 				if other_index < spike_index:
