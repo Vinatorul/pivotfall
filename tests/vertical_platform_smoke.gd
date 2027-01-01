@@ -22,14 +22,19 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_builtin_schema_and_preview()
 	_test_corridor_validation()
+	_test_horizontal_corridor()
 	_test_passenger_headroom()
 	_test_resized_passenger_headroom()
 	await _test_crossing_platform()
 	await _test_builder_forward_reference()
 	await _test_passenger_round_trip()
-	await _test_pressure_plate_lift()
+	await _test_horizontal_round_trip("left", Vector2(-136, 0))
+	await _test_horizontal_round_trip("right", Vector2(136, 0))
+	await _test_pressure_plate_lift(false)
+	await _test_pressure_plate_lift(true)
 	await _test_shooter_height_and_goal()
 	await _test_editor_vertical_slice()
+	await _test_editor_horizontal_lift()
 
 	if failures.is_empty():
 		print("VERTICAL_PLATFORM_SMOKE_OK")
@@ -239,6 +244,33 @@ func _test_builtin_schema_and_preview() -> void:
 		).is_equal_approx(Vector2(888, 394)),
 		"Lift editor geometry, travel distance, or clamp drifted."
 	)
+
+
+func _test_horizontal_corridor() -> void:
+	var data := _make_bounds_level([460, 330])
+	var lift := _object_by_id(data, "lift_1")
+	for invalid: Variant in ["up", "diagonal", 1, null]:
+		lift["travel_direction"] = invalid
+		_expect_invalid_with_fragments(data, "invalid lift direction", ["travel_direction"])
+	for direction: String in ["left", "right"]:
+		lift["travel_direction"] = direction
+		var edge := 208 if direction == "left" else 752
+		var sign_x := -1 if direction == "left" else 1
+		lift["position"] = [edge, 530]
+		_expect_valid(data, "horizontal stop at the corner")
+		lift["position"] = [edge + sign_x, 530]
+		_expect_invalid_with_fragments(data, "stop through the wall", ["travel"])
+		lift["position"] = [460, 330]
+		var player := _object_by_id(data, "player_start")
+		player["position"] = [460, 400]
+		_expect_valid(data, "player below a horizontal lift")
+		player["position"] = [460 + sign_x * 100, 330]
+		_expect_invalid_with_fragments(data, "player in the path", ["future sweep"])
+		player["position"] = [460, 300]
+		var wall := {"id": "wall", "type": "solid_rect", "rect": [460 + sign_x * 100, 280, 20, 20]}
+		data["objects"].append(wall)
+		_expect_clearance_warning(data, "wall in rider path", ["wall", "lift_1"])
+		data["objects"].pop_back()
 
 
 func _test_passenger_headroom() -> void:
@@ -651,12 +683,57 @@ func _test_passenger_round_trip() -> void:
 	await _cleanup_current_scene()
 
 
-func _test_pressure_plate_lift() -> void:
+func _test_horizontal_round_trip(direction: String, offset: Vector2) -> void:
+	var data := _make_forward_reference_level()
+	_object_by_id(data, "lift_1")["travel_direction"] = direction
+	_object_by_id(data, "player_start")["position"] = [480, 300]
+	var arena := await _create_embedded_runtime(data)
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Could not load lift moving %s." % direction)
+	else:
+		await _verify_horizontal_stops(arena, offset)
+	await _cleanup_current_scene()
+
+
+func _verify_horizontal_stops(arena: LevelRuntimeArena, offset: Vector2) -> void:
+	var lift := arena.get_level_object("lift_1") as VerticalPlatform
+	var hinge := arena.get_level_object("lift_hinge") as Hinge
+	var player := arena.get_level_object("player_start") as Player
+	var shooter := arena.get_level_object("shooter_1") as ShooterEnemy
+	shooter.line_length = 0.0
+	for _frame in range(60):
+		await physics_frame
+	var track := PackedVector2Array([Vector2.ZERO, offset])
+	_expect(
+		lift.track.points == track and lift.lower_stop.position == offset,
+		"Lift track and stop did not match %s." % offset
+	)
+	for stop: Vector2 in [offset, Vector2.ZERO]:
+		hinge.receive_impulse(Vector2.ZERO)
+		var preview := lift.target_preview
+		_expect(preview.visible and preview.position == stop, "Wrong lift preview at %s." % stop)
+		_expect(await _wait_for_lift(lift, stop == offset), "Lift did not reach %s." % stop)
+		await physics_frame
+		_expect(
+			(
+				lift.platform.position.is_equal_approx(stop)
+				and player.is_on_floor()
+				and shooter.is_on_floor()
+				and player.position.distance_to(Vector2(480, 300) + stop) < 1.5
+				and shooter.position.distance_to(Vector2(439, 301) + stop) < 1.5
+			),
+			"Lift did not carry both passengers to %s." % stop
+		)
+
+
+func _test_pressure_plate_lift(horizontal: bool) -> void:
 	var editor := EDITOR_SCENE.instantiate() as LevelEditor
 	root.add_child(editor)
 	current_scene = editor
 	await process_frame
 	var data := _make_forward_reference_level()
+	if horizontal:
+		_object_by_id(data, "lift_1")["travel_direction"] = "right"
 	data["objects"][_object_index(data, "lift_hinge")] = {
 		"id": "plate",
 		"type": "pressure_plate",
@@ -665,7 +742,7 @@ func _test_pressure_plate_lift() -> void:
 		"active_while_pressed": false,
 	}
 	editor.draft.replace(data)
-	await _link_plate_to_lift(editor)
+	await _link_plate_to_lift(editor, horizontal)
 	_add_plate_bridge(editor)
 	if editor.validation_result["ok"]:
 		editor.call("_start_playtest")
@@ -679,7 +756,7 @@ func _test_pressure_plate_lift() -> void:
 	await _cleanup_current_scene()
 
 
-func _link_plate_to_lift(editor: LevelEditor) -> void:
+func _link_plate_to_lift(editor: LevelEditor, horizontal: bool) -> void:
 	editor.call("_select_object", "plate")
 	await process_frame
 	var targets := _find_property_editor(editor, "TARGET") as OptionButton
@@ -694,7 +771,7 @@ func _link_plate_to_lift(editor: LevelEditor) -> void:
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
-	click.position = _canvas_point(editor, Vector2(460, 400))
+	click.position = _canvas_point(editor, Vector2(560, 330) if horizontal else Vector2(460, 400))
 	editor.canvas.call("_gui_input", click)
 	await process_frame
 	var plate := editor.draft.find_object("plate")
@@ -704,10 +781,10 @@ func _link_plate_to_lift(editor: LevelEditor) -> void:
 			plate["target_id"] == "lift_1"
 			and plate["active_while_pressed"]
 			and is_instance_valid(action)
-			and action.text == "ВНИЗ"
+			and action.text == ("ВПРАВО" if horizontal else "ВНИЗ")
 			and editor.validation_result["ok"]
 		),
-		"Choosing the lift on the canvas did not set a valid downward action."
+		"Choosing the lift on the canvas did not set the correct direction."
 	)
 
 
@@ -895,7 +972,8 @@ func _test_editor_vertical_slice() -> void:
 		and y_editor is LineEdit
 		and width is LineEdit and width.text == "80"
 		and height is LineEdit and height.text == "20"
-		and travel_value is Label
+		and travel_value is OptionButton
+		and travel_value.get_selected_metadata() == "down"
 		and not is_instance_valid(
 			_find_property_editor(editor, "DIRECTION")
 		)
@@ -1213,6 +1291,50 @@ func _test_editor_vertical_slice() -> void:
 		"Lift survived stopping the embedded playtest."
 	)
 	await _cleanup_current_scene()
+
+
+func _test_editor_horizontal_lift() -> void:
+	var editor := EDITOR_SCENE.instantiate() as LevelEditor
+	root.add_child(editor)
+	current_scene = editor
+	editor.draft.replace(_make_bounds_level([888, 394]))
+	editor._select_object("lift_1")
+	await process_frame
+	await _choose_lift_direction(editor, "right")
+	var lift := editor.draft.find_object("lift_1")
+	_expect(
+		(
+			lift.get("travel_direction") == "right"
+			and lift["position"] == [752, 394]
+			and "ВПРАВО" in editor.inspector_hint.text
+			and editor.canvas._hit_test(Vector2(888, 394)) == lift
+			and editor.canvas._hit_test(Vector2(752, 500)).is_empty()
+		),
+		"Rightward travel did not update the inspector, origin and canvas together."
+	)
+	editor._undo()
+	_expect(not editor.draft.is_dirty(), "Undo did not restore the original vertical lift.")
+	editor._redo()
+	await process_frame
+	await _choose_lift_direction(editor, "left")
+	lift = editor.draft.find_object("lift_1")
+	_expect(editor.canvas._hit_test(Vector2(616, 394)) == lift, "Missing leftward corridor.")
+	await _choose_lift_direction(editor, "down")
+	lift = editor.draft.find_object("lift_1")
+	_expect(not lift.has("travel_direction"), "Vertical lift lost its compact representation.")
+	await _cleanup_current_scene()
+
+
+func _choose_lift_direction(editor: LevelEditor, direction: String) -> void:
+	var options := _find_property_editor(editor, "TRAVEL") as OptionButton
+	if not _option_has_metadata(options, direction):
+		failures.append("Missing lift direction %s." % direction)
+		return
+	for index in options.item_count:
+		if options.get_item_metadata(index) == direction:
+			options.item_selected.emit(index)
+			await process_frame
+			return
 
 
 func _make_forward_reference_level() -> Dictionary:

@@ -30,7 +30,6 @@ const CATAPULT_PREVIEW_GRAVITY := RotatingPlatform.CATAPULT_PREVIEW_GRAVITY
 const CATAPULT_PREVIEW_ENEMY_DRAG := RotatingPlatform.CATAPULT_PREVIEW_ENEMY_DRAG
 const CATAPULT_PREVIEW_PLAYER_DRAG := 520.0
 const CATAPULT_PREVIEW_DURATION := RotatingPlatform.CATAPULT_PREVIEW_DURATION
-const VERTICAL_PLATFORM_TRAVEL_OFFSET := Vector2.DOWN * LEVEL_OBJECT_CATALOG.LIFT_TRAVEL
 const VERTICAL_PLATFORM_TRACK_WIDTH := 4.0
 const VERTICAL_PLATFORM_PASSENGER_MAX_GAP := 64.0
 const VERTICAL_PLATFORM_PASSENGER_ALPHA := 0.42
@@ -829,23 +828,24 @@ func _draw_vertical_platform(
 	if show_preview:
 		var target := COLOR_VERTICAL_TARGET
 		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
-		_draw_lower_spikes(upper, view_rect, alpha)
-		_draw_vertical_direction_arrow(position, lower.get_center(), view_rect, alpha)
+		_draw_destination_spikes(upper, lower.position - upper.position, view_rect, alpha)
 	_draw_vertical_platform_body(upper, view_rect, alpha)
 	if show_preview:
+		_draw_lift_direction_arrow(position, lower.get_center(), view_rect, alpha)
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
 
 
-func _draw_lower_spikes(upper: Rect2, view_rect: Rect2, alpha: float) -> void:
+func _draw_destination_spikes(deck: Rect2, offset: Vector2, view_rect: Rect2, alpha: float) -> void:
 	for object: Variant in _objects():
 		if not object is Dictionary or object.get("type") != TOOL_SPIKE_TRAP:
 			continue
 		if _payload_for_object(object) == null:
 			continue
-		if not LEVEL_OBJECT_CATALOG.spikes_on_lift(LEVEL_OBJECT_CATALOG.object_rect(object), upper):
+		if not LEVEL_OBJECT_CATALOG.spikes_on_lift(LEVEL_OBJECT_CATALOG.object_rect(object), deck):
 			continue
 		var values: Array = object["rect"].duplicate()
-		values[1] += int(VERTICAL_PLATFORM_TRAVEL_OFFSET.y)
+		values[0] += int(offset.x)
+		values[1] += int(offset.y)
 		_draw_spike_trap(values, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA)
 
 
@@ -885,23 +885,16 @@ func _draw_vertical_stop(rect: Rect2, view_rect: Rect2, alpha: float) -> void:
 	_draw_diamond(center, radius * 0.375, _with_alpha(COLOR_BACKDROP, alpha))
 
 
-func _draw_vertical_direction_arrow(
-	upper_position: Vector2,
-	lower_position: Vector2,
-	view_rect: Rect2,
-	alpha: float
+func _draw_lift_direction_arrow(
+	start: Vector2, destination: Vector2, view_rect: Rect2, alpha: float
 ) -> void:
-	var arrow_center := upper_position.lerp(lower_position, 0.5)
-	var arrow_tip := arrow_center + Vector2(0.0, 13.0)
-	var arrow_left := arrow_center + Vector2(-6.0, 5.0)
-	var arrow_right := arrow_center + Vector2(6.0, 5.0)
+	var direction := start.direction_to(destination)
+	var center := start.lerp(destination, 0.5)
+	var tip := center + direction * 13.0
+	var base := center + direction * 5.0
+	var side := direction.orthogonal() * 6.0
 	draw_colored_polygon(
-		_logical_points_to_local(
-			PackedVector2Array(
-				[arrow_tip, arrow_left, arrow_right]
-			),
-			view_rect
-		),
+		_logical_points_to_local(PackedVector2Array([tip, base - side, base + side]), view_rect),
 		_with_alpha(COLOR_VERTICAL_TARGET, alpha)
 	)
 
@@ -913,9 +906,13 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 		return
 
 	var blockers := _vertical_platform_destination_blockers(position, object["id"])
+	var shift := LEVEL_OBJECT_CATALOG.lift_offset(object).x
 	var player := _player_spawn()
+	var player_position: Variant = _player_spawn_position()
+	if player in passengers:
+		player_position.x += shift
 	var target: Variant = _resting_actor_position(
-		TOOL_PLAYER_SPAWN, _player_spawn_position(), blockers, player
+		TOOL_PLAYER_SPAWN, player_position, blockers, player
 	)
 	for passenger: Dictionary in passengers:
 		draw_rect(
@@ -924,7 +921,7 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 			false,
 			2.0
 		)
-		var destination := _vertical_platform_passenger_destination(passenger, blockers)
+		var destination := _vertical_platform_passenger_destination(passenger, blockers, shift)
 		var ghost := passenger.duplicate()
 		ghost["position"] = [destination.x, destination.y]
 		var aim := {}
@@ -952,9 +949,10 @@ func _vertical_platform_passengers(position: Vector2, platform_id: String) -> Ar
 
 
 func _vertical_platform_passenger_destination(
-	actor: Dictionary, blockers: Array[Dictionary]
+	actor: Dictionary, blockers: Array[Dictionary], shift := 0.0
 ) -> Vector2:
-	return _resting_actor_position(actor["type"], _object_anchor(actor), blockers, actor)
+	var position := _object_anchor(actor) + Vector2(shift, 0)
+	return _resting_actor_position(actor["type"], position, blockers, actor)
 
 
 func _vertical_platform_destination_blockers(
@@ -1019,15 +1017,14 @@ static func vertical_platform_upper_rect(
 static func vertical_platform_lower_rect(
 	position: Vector2, object: Dictionary = {"type": TOOL_VERTICAL_PLATFORM}
 ) -> Rect2:
-	return vertical_platform_upper_rect(position + VERTICAL_PLATFORM_TRAVEL_OFFSET, object)
+	return vertical_platform_upper_rect(position + LEVEL_OBJECT_CATALOG.lift_offset(object), object)
 
 
 static func vertical_platform_corridor_rect(
 	position: Vector2, object: Dictionary = {"type": TOOL_VERTICAL_PLATFORM}
 ) -> Rect2:
-	var corridor := vertical_platform_upper_rect(position, object)
-	corridor.size += VERTICAL_PLATFORM_TRAVEL_OFFSET
-	return corridor
+	var deck := vertical_platform_upper_rect(position, object)
+	return LEVEL_OBJECT_CATALOG.lift_corridor(deck, object)
 
 
 static func vertical_platform_passenger_clearance_rect(
@@ -1042,7 +1039,10 @@ static func clamp_vertical_platform_position(
 	position: Vector2, object: Dictionary = {"type": TOOL_VERTICAL_PLATFORM}
 ) -> Vector2:
 	var half_size := LEVEL_OBJECT_CATALOG.object_size(object) * 0.5
-	return _clamp_playfield(position, half_size, half_size + VERTICAL_PLATFORM_TRAVEL_OFFSET)
+	var offset := LEVEL_OBJECT_CATALOG.lift_offset(object)
+	return _clamp_playfield(
+		position, half_size - offset.min(Vector2.ZERO), half_size + offset.max(Vector2.ZERO)
+	)
 
 
 func _draw_catapult(object: Dictionary, view_rect: Rect2, alpha: float, show_preview: bool) -> void:
@@ -1691,7 +1691,7 @@ func _bounds_for_object(object: Dictionary) -> Rect2:
 			var pivot := _point_from_payload(object["position"])
 			return bounds.merge(Rect2(pivot - radius, radius * 2.0))
 		TOOL_VERTICAL_PLATFORM:
-			bounds.size += VERTICAL_PLATFORM_TRAVEL_OFFSET
+			return LEVEL_OBJECT_CATALOG.lift_corridor(bounds, object)
 	return bounds
 
 

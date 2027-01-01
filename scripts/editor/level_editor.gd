@@ -37,6 +37,7 @@ const TOOL_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
 const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
 
+const LIFT_DIRECTION_LABELS := {"down": "ВНИЗ", "left": "ВЛЕВО", "right": "ВПРАВО"}
 const SETTING_LABELS := {
 	"patrol_speed": "ПАТРУЛЬ",
 	"detection_range": "РАДИУС",
@@ -1138,9 +1139,10 @@ func _refresh_inspector_hint() -> void:
 		_show_behavior_hint(selected)
 		return
 	if selected.get("type", "") == TOOL_LIFT:
+		var direction: String = LIFT_DIRECTION_LABELS[selected.get("travel_direction", "down")]
 		inspector_hint.text = (
-			"СТАРТУЕТ СВЕРХУ / ХОД ВНИЗ 136 PX\n"
-			+ "Выделение показывает коридор и нижнюю остановку."
+			"ХОД %s НА %d PX\n" % [direction, LEVEL_OBJECT_CATALOG.LIFT_TRAVEL]
+			+ "Стрелка показывает путь от первой остановки ко второй."
 		)
 		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
 		return
@@ -2036,7 +2038,7 @@ func _add_point_properties(object: Dictionary) -> void:
 		TOOL_SHOVE:
 			_add_direction_property(int(object["direction"]))
 		TOOL_LIFT:
-			_add_readonly_property("TRAVEL", "DOWN 136")
+			_add_lift_travel_property(object)
 		TOOL_HINGE:
 			_add_link_properties(object)
 	_add_behavior_properties(object)
@@ -2073,15 +2075,43 @@ func _add_rect_object_properties(object: Dictionary) -> void:
 
 func _add_pressure_plate_properties(object: Dictionary) -> void:
 	_add_link_properties(object)
-	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(object)
-	var lifts := 0
-	for target_id in ids:
-		if draft.find_object(target_id).get("type") == TOOL_LIFT:
-			lifts += 1
-	if lifts > 0:
-		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ" if lifts == ids.size() else "ВКЛ / ВНИЗ")
+	var directions := {}
+	var has_switch := false
+	for target_id in LEVEL_OBJECT_CATALOG.link_target_ids(object):
+		var target := draft.find_object(target_id)
+		if target.get("type") == TOOL_LIFT:
+			directions[target.get("travel_direction", "down")] = true
+		else:
+			has_switch = true
+	if directions.is_empty():
+		_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
 		return
-	_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
+	var action := "ХОД"
+	if directions.size() == 1:
+		action = LIFT_DIRECTION_LABELS[directions.keys()[0]]
+	_add_readonly_property("ПРИ НАЖАТИИ", "ВКЛ / " + action if has_switch else action)
+
+
+func _add_lift_travel_property(object: Dictionary) -> void:
+	var row := _make_property_row("TRAVEL")
+	var options := OptionButton.new()
+	for direction: String in LIFT_DIRECTION_LABELS:
+		var index := options.item_count
+		options.add_item(LIFT_DIRECTION_LABELS[direction])
+		options.set_item_metadata(index, direction)
+		if direction == object.get("travel_direction", "down"):
+			options.select(index)
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.item_selected.connect(
+		func(index: int) -> void:
+			if syncing_ui:
+				return
+			var direction: String = options.get_item_metadata(index)
+			object["travel_direction"] = direction
+			var position := _offset_point(object, Vector2i.ZERO)
+			draft.update_object(object["id"], {"travel_direction": direction, "position": position})
+	)
+	row.add_child(options)
 
 
 func _add_readonly_property(label_text: String, value: String) -> void:

@@ -88,6 +88,7 @@ const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
 	TYPE_SHOOTER_ENEMY: Vector2i(17, 19),
 }
 const LIFT_TRAVEL := 136.0
+const LIFT_DIRECTIONS := {"down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
 const CATAPULT_CLEARANCE := 52.0
 const _POINT_SIZES := {
 	TYPE_CATAPULT_PLATFORM: Vector2(180, 20),
@@ -163,6 +164,15 @@ static func object_rect(object: Dictionary) -> Rect2:
 	if object["type"] == TYPE_CATAPULT_PLATFORM:
 		offset.x = 0.0
 	return Rect2(Vector2(point[0], point[1]) - offset, dimensions)
+
+
+static func lift_offset(object: Dictionary) -> Vector2:
+	return LIFT_DIRECTIONS[object.get("travel_direction", "down")] * LIFT_TRAVEL
+
+
+static func lift_corridor(deck: Rect2, object: Dictionary) -> Rect2:
+	var destination := Rect2(deck.position + lift_offset(object), deck.size)
+	return deck.merge(destination)
 
 
 static func passenger_height(objects: Array) -> float:

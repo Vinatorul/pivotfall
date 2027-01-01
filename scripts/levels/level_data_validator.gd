@@ -409,13 +409,13 @@ static func _read_point(
 			)
 			if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 				keys.append("speed")
+				var speed: Variant = object.get("speed", DEFAULT_PATROL_SPEED)
 				data["speed"] = _read_finite_number(
-					object.get("speed", DEFAULT_PATROL_SPEED),
-					path + ".speed",
-					errors,
-					0.0,
-					MAX_PATROL_SPEED
+					speed, path + ".speed", errors, 0.0, MAX_PATROL_SPEED
 				)
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			keys.append("travel_direction")
+			_read_lift_direction(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_HINGE:
 			keys.append_array(["target_id", "target_ids"])
 			data.merge(_read_link_fields(object, path, errors))
@@ -426,6 +426,16 @@ static func _read_point(
 		_read_behavior(object, data, fields, path, errors)
 	_reject_unknown_keys(object, keys, path, errors)
 	_read_point_geometry(object, data, path, canvas_size, errors)
+
+
+static func _read_lift_direction(
+	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
+) -> void:
+	var direction: Variant = object.get("travel_direction", "down")
+	if direction not in OBJECT_CATALOG.LIFT_DIRECTIONS:
+		errors.append("%s.travel_direction must be down, left or right." % path)
+	elif direction != "down":
+		data["travel_direction"] = direction
 
 
 static func _read_point_geometry(
@@ -733,10 +743,7 @@ static func _collect_vertical_platform_warnings(
 		var clearance := _lift_clearance(lift, headroom)
 		if clearance.position.y < PLAYFIELD_TOP:
 			warnings.append(
-				(
-					"Vertical platform '%s' has insufficient passenger clearance below the ceiling."
-					% lift["id"]
-				)
+				"Lift '%s' has insufficient passenger clearance below the ceiling." % lift["id"]
 			)
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
@@ -746,7 +753,7 @@ static func _collect_vertical_platform_warnings(
 				continue
 			var other_rect := _mechanism_collision_rect(other, headroom)
 			if other_rect.has_area() and clearance.intersects(other_rect):
-				var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
+				var message := "Lift '%s' clearance corridor overlaps %s '%s'."
 				message += " Passengers may get stuck."
 				warnings.append(message % [lift["id"], other["type"], other["id"]])
 
@@ -929,7 +936,7 @@ static func _initial_obstacles(objects: Array[Dictionary]) -> Array[Dictionary]:
 				obstacles
 				. append(
 					{
-						"name": "vertical platform '%s' future sweep" % object["id"],
+						"name": "lift '%s' future sweep" % object["id"],
 						"bounds": _vertical_platform_future_sweep_rect(object),
 					}
 				)
@@ -1030,7 +1037,7 @@ static func _collect_warnings(
 			OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.HINGE_TARGET)
 			and not targeted_platforms.has(object["id"])
 		):
-			var label := "Vertical platform"
+			var label := "Lift"
 			if object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM:
 				label = "Toggle platform"
 			elif object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_WALL:
@@ -1047,15 +1054,19 @@ static func _collect_warnings(
 
 static func _vertical_platform_future_sweep_rect(object: Dictionary) -> Rect2:
 	var rect := OBJECT_CATALOG.object_rect(object)
-	rect.position.y = rect.end.y
-	rect.size.y = OBJECT_CATALOG.LIFT_TRAVEL
+	var offset := OBJECT_CATALOG.lift_offset(object)
+	if offset.x == 0:
+		rect.position.y = rect.end.y
+		rect.size.y = offset.y
+	else:
+		rect.position.x = rect.end.x if offset.x > 0 else rect.position.x + offset.x
+		rect.size.x = absf(offset.x)
 	return rect
 
 
 static func _lift_clearance(object: Dictionary, height: float) -> Rect2:
-	return OBJECT_CATALOG.object_rect(object).grow_individual(
-		0.0, height, 0.0, OBJECT_CATALOG.LIFT_TRAVEL
-	)
+	var corridor := OBJECT_CATALOG.lift_corridor(OBJECT_CATALOG.object_rect(object), object)
+	return corridor.grow_side(SIDE_TOP, height)
 
 
 static func _mechanism_collision_rect(object: Dictionary, height: float) -> Rect2:
