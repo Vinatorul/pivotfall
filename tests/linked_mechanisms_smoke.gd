@@ -32,9 +32,11 @@ func _run() -> void:
 	_test_builtin_arena_02_fixture()
 	_test_canonical_validation()
 	_test_invalid_links()
+	_test_invalid_target_lists()
 	_test_link_warnings_and_fan_in()
 	_test_builder_rolls_back_invalid_links()
 	_test_pressure_builder_link()
+	await _test_multiple_targets()
 	await _test_toggle_lifecycle()
 	await _test_arena_02_builder_and_real_clear()
 	await _test_arena_02_editor_lifecycle()
@@ -517,6 +519,132 @@ func _append_pressure_fixture(data: Dictionary) -> void:
 			"active_while_pressed": true,
 		}
 	)
+
+
+func _make_multi_target_level() -> Dictionary:
+	var data := _make_linked_level()
+	_append_pressure_fixture(data)
+	_object_by_id(data, "patrol_1")["position"] = [120, 450]
+	var objects: Array = data["objects"]
+	objects.append({"id": "lift", "type": "vertical_platform", "position": [480, 240]})
+	var gate := {
+		"id": "gate",
+		"type": "toggle_wall",
+		"rect": [800, 280, 20, 160],
+		"starts_active": false,
+	}
+	objects.append(gate)
+	var hinge := _object_by_id(data, "bridge_hinge")
+	hinge.erase("target_id")
+	hinge["target_ids"] = ["center_bridge", "lift"]
+	var plate := _object_by_id(data, "weight_plate")
+	plate.erase("target_id")
+	plate["target_ids"] = ["pressure_bridge", "gate"]
+	return data
+
+
+func _test_invalid_target_lists() -> void:
+	var data := _make_multi_target_level()
+	var hinge := _object_by_id(data, "bridge_hinge")
+	hinge["target_id"] = "center_bridge"
+	_expect_invalid(data, "both target_id and target_ids")
+	hinge.erase("target_id")
+	for targets: Variant in [[], "lift"]:
+		hinge["target_ids"] = targets
+		_expect_invalid(data, "hinge targets %s" % [targets])
+	for second: Variant in [2, "center_bridge", "missing", "bridge_hinge", "left_floor", "gate"]:
+		hinge["target_ids"] = ["center_bridge", second]
+		_expect_invalid(data, "second hinge target %s" % second)
+	hinge["target_ids"] = ["center_bridge", "lift"]
+	_object_by_id(data, "weight_plate")["target_ids"] = ["pressure_bridge", "left_floor"]
+	_expect_invalid(data, "incompatible second plate target")
+	data = _make_multi_target_level()
+	_object_by_id(data, "gate")["starts_active"] = true
+	_expect_invalid(data, "second plate target with wrong initial state")
+	_object_by_id(data, "gate")["starts_active"] = false
+	var other := _object_by_id(data, "weight_plate").duplicate(true)
+	other["id"] = "other_plate"
+	other["rect"] = [700, 380, 80, 20]
+	other.erase("target_ids")
+	other["target_id"] = "gate"
+	data["objects"].append(other)
+	_expect_invalid(data, "two plates sharing the second target")
+
+
+func _test_multiple_targets() -> void:
+	var encoded := LEVEL_DATA_CODEC.encode(_make_multi_target_level())
+	_expect(bool(encoded["ok"]), "Multiple targets rejected: %s" % [encoded["errors"]])
+	if not bool(encoded["ok"]):
+		return
+	_expect(
+		not _contains_text(encoded["warnings"], "no controlling hinge"),
+		"Validator reported a linked mechanism as unconnected."
+	)
+	var arena := RUNTIME_SCENE.instantiate() as LevelRuntimeArena
+	arena.configure_embedded_snapshot(encoded["text"])
+	root.add_child(arena)
+	current_scene = arena
+	await process_frame
+	_expect(arena.level_loaded, "Runtime failed to load multiple targets.")
+	if arena.level_loaded:
+		_check_link_cables(arena, "bridge_hinge", ["center_bridge", "lift"])
+		_check_link_cables(arena, "weight_plate", ["pressure_bridge", "gate"])
+		await _check_hinge_targets(arena)
+		await _check_plate_targets(arena)
+	await _cleanup_current_scene()
+
+
+func _check_link_cables(arena: LevelRuntimeArena, source_id: String, target_ids: Array) -> void:
+	var source := arena.get_level_object(source_id) as Node2D
+	var cables := []
+	for child in arena.get_node("Geometry/LevelObjects").get_children():
+		if child is Line2D and child.get_meta("level_link_source_id", "") == source_id:
+			cables.append(child.points)
+	_expect(cables.size() == target_ids.size(), "Wrong cable count for %s." % source_id)
+	for target_id: String in target_ids:
+		var target := arena.get_level_object(target_id) as Node2D
+		_expect(
+			cables.has(PackedVector2Array([source.position, target.position])),
+			"Missing cable from %s to %s." % [source_id, target_id]
+		)
+
+
+func _check_hinge_targets(arena: LevelRuntimeArena) -> void:
+	var hinge := arena.get_level_object("bridge_hinge") as Hinge
+	var bridge := arena.get_level_object("center_bridge") as TogglePlatform
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	hinge.receive_impulse(Vector2.RIGHT)
+	await create_timer(hinge.cooldown + 0.1).timeout
+	_expect(
+		not bridge.is_active and lift.is_transitioning and not hinge.is_ready,
+		"Hinge should stay locked after the bridge switches until the lift stops."
+	)
+	hinge.receive_impulse(Vector2.RIGHT)
+	await create_timer(lift.travel_time).timeout
+	_expect(
+		not bridge.is_active and lift.is_lowered and hinge.is_ready,
+		"Hinge accepted an early hit or stayed locked after both targets finished."
+	)
+	lift.request_toggle()
+	hinge.receive_impulse(Vector2.RIGHT)
+	await create_timer(hinge.cooldown + 0.1).timeout
+	_expect(
+		bridge.is_active and lift.is_transitioning and hinge.is_ready,
+		"A busy lift should not block the bridge or extend the hinge cooldown."
+	)
+
+
+func _check_plate_targets(arena: LevelRuntimeArena) -> void:
+	var plate := arena.get_level_object("weight_plate") as PressurePlate
+	var bridge := arena.get_level_object("pressure_bridge") as TogglePlatform
+	var gate := arena.get_level_object("gate") as TogglePlatform
+	var player := arena.get_level_object("player_start") as Player
+	plate.body_entered.emit(player)
+	await create_timer(bridge.transition_time + 0.1).timeout
+	_expect(bridge.is_active and gate.is_active, "Plate did not activate both targets.")
+	plate.body_exited.emit(player)
+	await create_timer(bridge.transition_time + 0.1).timeout
+	_expect(not bridge.is_active and not gate.is_active, "Plate did not release both targets.")
 
 
 func _test_toggle_lifecycle() -> void:

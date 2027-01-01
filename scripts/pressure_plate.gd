@@ -9,16 +9,21 @@ const RELEASED_COLOR := Color(0.314, 0.745, 0.698, 1.0)
 const PRESSED_COLOR := Color(1.0, 0.82, 0.49, 1.0)
 const OUTLINE_COLOR := Color(0.439, 0.827, 0.816, 0.9)
 
-@onready var base_visual: Polygon2D = $Base
-@onready var pad_visual: Polygon2D = $Pad
-@onready var outline: Line2D = $Outline
-@onready var collision_shape: CollisionShape2D = $CollisionShape2D
-
-var target: Node
+var targets: Array[Node] = []
+var target: Node:
+	get:
+		return targets.front() if not targets.is_empty() else null
+	set(value):
+		targets = [value]
 var active_while_pressed := true
 var is_pressed := false
 var plate_size := DEFAULT_SIZE
 var occupied_instance_ids := {}
+
+@onready var base_visual: Polygon2D = $Base
+@onready var pad_visual: Polygon2D = $Pad
+@onready var outline: Line2D = $Outline
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
 
 
 func configure(rect: Rect2, active: bool) -> void:
@@ -31,9 +36,13 @@ func configure(rect: Rect2, active: bool) -> void:
 
 
 func configure_target(target_node: Node) -> void:
-	target = target_node
+	configure_targets([target_node])
+
+
+func configure_targets(target_nodes: Array[Node]) -> void:
+	targets.assign(target_nodes)
 	if is_inside_tree():
-		_sync_target_when_ready()
+		_sync_targets_when_ready()
 
 
 func occupant_count() -> int:
@@ -45,17 +54,19 @@ func _ready() -> void:
 	body_exited.connect(_on_body_exited)
 	_apply_geometry()
 	_apply_pressed_visual()
-	_sync_target_when_ready()
+	_sync_targets_when_ready()
 
 
-func _sync_target_when_ready() -> void:
-	if not is_instance_valid(target):
-		return
-	if target.is_node_ready():
-		_request_target_state()
-		return
-	if not target.ready.is_connected(_request_target_state):
-		target.ready.connect(_request_target_state, CONNECT_ONE_SHOT)
+func _sync_targets_when_ready() -> void:
+	for node: Node in targets:
+		if not is_instance_valid(node):
+			continue
+		if node.is_node_ready():
+			_request_target_state(node)
+			continue
+		var callback := _request_target_state.bind(node)
+		if not node.ready.is_connected(callback):
+			node.ready.connect(callback, CONNECT_ONE_SHOT)
 
 
 func _on_body_entered(body: Node2D) -> void:
@@ -96,15 +107,15 @@ func _set_pressed(pressed: bool) -> void:
 		return
 	is_pressed = pressed
 	_apply_pressed_visual()
-	_request_target_state()
+	_sync_targets_when_ready()
 	pressed_changed.emit(is_pressed)
 
 
-func _request_target_state() -> void:
-	if not is_instance_valid(target) or not target.is_inside_tree():
+func _request_target_state(node: Node) -> void:
+	if not node.is_inside_tree():
 		return
 	var desired := active_while_pressed if is_pressed else not active_while_pressed
-	target.call("request_active", desired)
+	node.call("request_active", desired)
 
 
 func _is_valid_occupant(body: Node2D) -> bool:

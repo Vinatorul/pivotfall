@@ -79,6 +79,8 @@ func _run() -> void:
 		"Patrol fixture did not move before pausing."
 	)
 
+	await _test_pause_without_menu(runner, selector, enemy)
+	await _test_pause_shortcuts(runner, selector)
 	await _test_help_stops_game(runner)
 	await _test_hud_help(runner)
 	await _test_pause_to_help(runner)
@@ -218,6 +220,48 @@ func _run() -> void:
 	_finish()
 
 
+func _test_pause_without_menu(runner: CampaignRunner, selector: Node, enemy: PatrolEnemy) -> void:
+	var runtime_id := runner.current_runtime.get_instance_id()
+	var before := enemy.global_position
+	await _press_physical_key(KEY_P)
+	_expect(
+		paused and runner.phase == CampaignRunner.Phase.PAUSED and not runner.pause_menu.visible,
+		"P did not pause gameplay without a menu."
+	)
+	if not paused:
+		return
+	var repeat := InputEventKey.new()
+	repeat.physical_keycode = KEY_P
+	repeat.pressed = true
+	repeat.echo = true
+	root.push_input(repeat)
+	for key: Key in [KEY_F1, KEY_R, KEY_W, KEY_X, KEY_SPACE]:
+		await _press_physical_key(key)
+	_expect(paused and not selector.menu.visible, "Gameplay input escaped the pause.")
+	_expect(enemy.global_position == before, "Patrol moved while paused with P.")
+	await _press_physical_key(KEY_P)
+	await _wait_physics_frames(3)
+	_expect_resumed(runner, selector, runtime_id)
+	_expect_safe_resume(runner)
+	_expect(enemy.global_position != before, "Patrol did not resume after the second P.")
+
+
+func _test_pause_shortcuts(runner: CampaignRunner, selector: Node) -> void:
+	var runtime_id := runner.current_runtime.get_instance_id()
+	for key: Key in [KEY_ESCAPE, KEY_H]:
+		await _press_physical_key(KEY_P)
+		await _press_physical_key(key)
+		await _press_physical_key(KEY_P)
+		_expect_pause_open(runner, selector, runtime_id)
+		if key == KEY_H:
+			_expect_help_content(runner.pause_menu)
+		else:
+			_expect_pause_content(runner.pause_menu, false)
+		await _press_physical_key(KEY_ESCAPE)
+		await _wait_physics_frames(3)
+		_expect_resumed(runner, selector, runtime_id)
+
+
 func _test_help_stops_game(runner: CampaignRunner) -> void:
 	await _press_physical_key(KEY_H)
 	_expect(runner.pause_menu.is_open() and paused, "Requested help did not pause.")
@@ -330,6 +374,8 @@ func _expect_pause_content(menu: CampaignPauseMenu, touch: bool) -> void:
 		("JUMP" in menu.controls_label.text) if touch else ("Пробел" in menu.controls_label.text),
 		"Pause shows controls for the wrong input device."
 	)
+	if not touch:
+		_expect("P — пауза без меню" in menu.controls_label.text, "Missing P shortcut.")
 
 
 func _test_long_help(runner: CampaignRunner) -> void:

@@ -576,6 +576,7 @@ func _test_pressure_plate_lift() -> void:
 	}
 	editor.draft.replace(data)
 	await _link_plate_to_lift(editor)
+	_add_plate_bridge(editor)
 	if editor.validation_result["ok"]:
 		editor.call("_start_playtest")
 		await process_frame
@@ -620,6 +621,18 @@ func _link_plate_to_lift(editor: LevelEditor) -> void:
 	)
 
 
+func _add_plate_bridge(editor: LevelEditor) -> void:
+	var bridge := {
+		"id": "bridge",
+		"type": "toggle_platform",
+		"rect": [600, 400, 160, 20],
+		"starts_active": false,
+	}
+	editor.draft.add_object(bridge)
+	editor.call("_set_link_target", "plate", "", "bridge")
+	_expect(editor.validation_result["ok"], "The plate could not control a lift and a bridge.")
+
+
 func _canvas_point(editor: LevelEditor, point: Vector2) -> Vector2:
 	return editor.canvas.call(
 		"_logical_point_to_local", point, editor.canvas.call("_canvas_view_rect")
@@ -628,6 +641,7 @@ func _canvas_point(editor: LevelEditor, point: Vector2) -> Vector2:
 
 func _verify_plate_travel(arena: LevelRuntimeArena) -> void:
 	var plate := arena.get_level_object("plate") as PressurePlate
+	var bridge := arena.get_level_object("bridge") as TogglePlatform
 	var lift := arena.get_level_object("lift_1") as VerticalPlatform
 	var player := arena.get_level_object("player_start") as Player
 	var shooter := arena.get_level_object("shooter_1") as ShooterEnemy
@@ -635,12 +649,14 @@ func _verify_plate_travel(arena: LevelRuntimeArena) -> void:
 	_expect(plate.target == lift and not lift.is_transitioning, "Lift moved before the press.")
 	player.global_position = Vector2(220, 476)
 	var lowered := await _wait_for_lift(lift, true)
+	_expect(bridge.is_active, "The bridge did not activate alongside the lift.")
 	_expect(
 		plate.is_pressed and lowered and lift.platform.position.is_equal_approx(lift.travel_offset),
 		"Stepping on the plate did not lower the lift."
 	)
 	player.global_position = Vector2(120, 476)
 	var raised := await _wait_for_lift(lift, false)
+	_expect(not bridge.is_active, "Releasing the lift left the bridge active.")
 	_expect(
 		not plate.is_pressed and raised and lift.platform.position.is_zero_approx(),
 		"Leaving the plate did not raise the lift."

@@ -3,8 +3,7 @@ extends Arena
 
 signal embedded_restart_requested
 signal embedded_exit_requested
-signal pause_requested
-signal help_requested
+signal pause_requested(mode: CampaignPauseMenu.Mode)
 signal campaign_advance_requested
 signal campaign_completed_requested
 signal campaign_restart_requested(outcome: int)
@@ -135,8 +134,10 @@ func _ready() -> void:
 
 func _configure_hud() -> void:
 	controls_label.hide()
-	help_button.pressed.connect(_request_help)
+	help_button.pressed.connect(_request_pause.bind(CampaignPauseMenu.Mode.HELP))
 	pause_button.pressed.connect(_request_pause)
+	if embedded_mode:
+		pause_button.tooltip_text = "Меню паузы · P — пауза без меню"
 	get_viewport().size_changed.connect(_update_hud_layout)
 	_update_hud_layout()
 	if campaign_mode:
@@ -191,8 +192,10 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
-	if key == KEY_H:
-		_request_help()
+	if key == KEY_P:
+		_request_pause(CampaignPauseMenu.Mode.WITHOUT_MENU)
+	elif key == KEY_H:
+		_request_pause(CampaignPauseMenu.Mode.HELP)
 	elif key == KEY_ESCAPE and not campaign_mode and not embedded_mode:
 		_request_pause()
 	else:
@@ -252,21 +255,14 @@ func get_help_text() -> String:
 	return text
 
 
-func _request_help() -> void:
+func _request_pause(mode: CampaignPauseMenu.Mode = CampaignPauseMenu.Mode.MENU) -> void:
 	if campaign_mode:
-		help_requested.emit()
+		pause_requested.emit(mode)
 	else:
-		open_local_pause_menu(true)
+		open_local_pause_menu(mode)
 
 
-func _request_pause() -> void:
-	if campaign_mode:
-		pause_requested.emit()
-	else:
-		open_local_pause_menu()
-
-
-func open_local_pause_menu(show_help: bool = false) -> bool:
+func open_local_pause_menu(mode: CampaignPauseMenu.Mode = CampaignPauseMenu.Mode.MENU) -> bool:
 	if not level_loaded or not is_instance_valid(local_pause_menu):
 		return false
 	var opened := local_pause_menu.open_menu(
@@ -274,7 +270,7 @@ func open_local_pause_menu(show_help: bool = false) -> bool:
 		get_help_text(),
 		DisplayServer.is_touchscreen_available(),
 		embedded_mode,
-		show_help
+		mode
 	)
 	if opened:
 		process_mode = Node.PROCESS_MODE_DISABLED

@@ -181,7 +181,8 @@ func _test_editor_embedded_playtest() -> void:
 	root.add_child(editor)
 	current_scene = editor
 	await process_frame
-	editor.draft.replace(_fixture(), true)
+	var level := VALIDATOR.validate_and_normalize(_fixture())
+	editor.draft.replace(level["data"], true)
 	await process_frame
 	_expect(
 		bool(editor.validation_result.get("ok", false)),
@@ -413,7 +414,6 @@ func _fixture() -> Dictionary:
 		"schema_version": 1,
 		"level_id": "pressure_plate_smoke",
 		"title": "PRESSURE PLATE SMOKE",
-		"clear_message": "CLEAR",
 		"canvas": {"width": 960, "height": 540, "grid_size": 20},
 		"objects": [
 			{"id": "floor", "type": "solid_rect", "rect": [32, 496, 896, 44]},

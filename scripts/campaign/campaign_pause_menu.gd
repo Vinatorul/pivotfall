@@ -5,9 +5,12 @@ signal resume_requested
 signal restart_requested
 signal main_menu_requested
 
+enum Mode { INACTIVE, MENU, HELP, WITHOUT_MENU }
+
+var mode := Mode.INACTIVE
 var _previous_tree_paused := false
 var _previous_content_scale_size := Vector2i.ZERO
-var _help_view := false
+var _editor_test := false
 var _touch_controls := false
 
 @onready var panel: PanelContainer = $Overlay/Panel
@@ -34,26 +37,26 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if visible:
-		visible = false
-		get_tree().root.content_scale_size = _previous_content_scale_size
-		get_tree().paused = _previous_tree_paused
+	close_menu()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event is InputEventKey or not event.pressed or event.echo:
+	if mode == Mode.INACTIVE or not event is InputEventKey or not event.pressed or event.echo:
 		return
 
 	var key_event := event as InputEventKey
 	var key := key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
+	if mode == Mode.WITHOUT_MENU:
+		_handle_pause_without_menu(key)
+		return
 	match key:
 		KEY_ESCAPE:
 			resume_requested.emit()
 		KEY_H:
-			if _help_view:
+			if is_help_view():
 				resume_requested.emit()
 			else:
-				_set_view(true)
+				_set_view(Mode.HELP)
 		KEY_W:
 			_move_focus(-1)
 		KEY_S:
@@ -67,38 +70,54 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+func _handle_pause_without_menu(key: Key) -> void:
+	match key:
+		KEY_P:
+			resume_requested.emit()
+		KEY_ESCAPE:
+			if _editor_test:
+				main_menu_requested.emit()
+			else:
+				_set_view(Mode.MENU)
+		KEY_H:
+			_set_view(Mode.HELP)
+		_:
+			return
+	get_viewport().set_input_as_handled()
+
+
 func open_menu(
 	arena_text: String,
 	objective_text: String = "",
 	touch_controls: bool = false,
 	editor_test: bool = false,
-	show_help: bool = false
+	initial_mode: Mode = Mode.MENU
 ) -> bool:
-	if visible:
+	if mode != Mode.INACTIVE or initial_mode == Mode.INACTIVE:
 		return false
 
 	arena_label.text = arena_text
 	objective_label.text = objective_text
 	main_menu_button.text = "В редактор" if editor_test else "В меню"
+	_editor_test = editor_test
 	_touch_controls = touch_controls
 	_set_controls(touch_controls)
 	_previous_tree_paused = get_tree().paused
 	_previous_content_scale_size = get_tree().root.content_scale_size
-	visible = true
 	get_tree().paused = true
-	_set_view(show_help)
-	_update_layout()
+	_set_view(initial_mode)
 	return true
 
 
 func close_menu() -> bool:
-	if not visible:
+	if mode == Mode.INACTIVE:
 		return false
 
 	var focused := get_viewport().gui_get_focus_owner()
 	if is_instance_valid(focused) and content.is_ancestor_of(focused):
 		focused.release_focus()
 
+	mode = Mode.INACTIVE
 	visible = false
 	get_tree().root.content_scale_size = _previous_content_scale_size
 	get_tree().paused = _previous_tree_paused
@@ -110,7 +129,7 @@ func is_open() -> bool:
 
 
 func is_help_view() -> bool:
-	return _help_view
+	return mode == Mode.HELP
 
 
 func _move_focus(offset: int) -> void:
@@ -137,15 +156,22 @@ func _set_controls(touch_controls: bool) -> void:
 			"< / > — движение · JUMP — прыжок · HIT — удар\n" + "II — пауза · ? — подсказка\n"
 		)
 	else:
+		var escape := "Esc — в редактор" if _editor_test else "Esc — меню паузы"
 		controls_label.text = (
 			"A / D или стрелки — движение\n"
 			+ "W / Пробел / стрелка вверх — прыжок · X / J — удар\n"
-			+ "R — заново · Esc — пауза · H или кнопка «?» — подсказка"
+			+ "R — заново · H или кнопка «?» — подсказка\n"
+			+ "P — пауза без меню · ещё раз P — продолжить · "
+			+ escape
 		)
 
 
-func _set_view(help_view: bool) -> void:
-	_help_view = help_view
+func _set_view(next_mode: Mode) -> void:
+	mode = next_mode
+	visible = mode != Mode.WITHOUT_MENU
+	if not visible:
+		return
+	var help_view := is_help_view()
 	title_label.text = "Подсказка" if help_view else "Пауза"
 	objective_label.visible = help_view
 	controls_label.visible = not help_view
@@ -157,16 +183,17 @@ func _set_view(help_view: bool) -> void:
 	_set_footer()
 	_update_focus_neighbors()
 	resume_button.grab_focus()
+	_update_layout()
 
 
 func _set_footer() -> void:
 	if _touch_controls:
 		footer_label.text = (
 			"Листайте подсказку пальцем. Коснитесь «К игре», чтобы продолжить."
-			if _help_view
+			if is_help_view()
 			else "Коснитесь действия."
 		)
-	elif _help_view:
+	elif is_help_view():
 		footer_label.text = (
 			"Esc / H — к игре\n" + "Колесо мыши / PgUp / PgDn — прокрутка подсказки"
 		)

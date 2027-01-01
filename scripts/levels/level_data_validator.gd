@@ -120,9 +120,10 @@ const PRESSURE_PLATE_KEYS := [
 	"type",
 	"rect",
 	"target_id",
+	"target_ids",
 	"active_while_pressed",
 ]
-const HINGE_KEYS := ["id", "type", "position", "target_id"]
+const HINGE_KEYS := ["id", "type", "position", "target_id", "target_ids"]
 
 
 ## Parses JSON text, then applies the same validation as dictionary input.
@@ -905,7 +906,6 @@ static func _validate_object(
 		OBJECT_CATALOG.TYPE_HINGE:
 			_reject_unknown_keys(object, HINGE_KEYS, path, errors)
 			var position: Variant = null
-			var target_id := ""
 			if _require_key(object, "position", path, errors):
 				position = _read_int_array(
 					object["position"],
@@ -927,25 +927,11 @@ static func _validate_object(
 						errors
 					)
 
-			if _require_key(object, "target_id", path, errors):
-				target_id = _read_stable_id(
-					object["target_id"],
-					"%s.target_id" % path,
-					MAX_OBJECT_ID_LENGTH,
-					errors
-				)
-
+			var links := _read_link_fields(object, path, errors)
 			if errors.size() != error_count_before:
 				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-					"target_id": target_id,
-				},
-			}
+			var hinge := {"id": object_id, "type": object_type, "position": position}
+			return {"ok": true, "data": hinge.merged(links)}
 
 	return {"ok": false, "data": {}}
 
@@ -960,20 +946,17 @@ static func _validate_pressure_plate(
 	var error_count_before: int = errors.size()
 	_reject_unknown_keys(object, PRESSURE_PLATE_KEYS, path, errors)
 	var rect: Variant = _read_pressure_plate_rect(object, path, canvas_size, errors)
-	var target_id: String = _read_pressure_target_id(object, path, errors)
+	var links := _read_link_fields(object, path, errors)
 	var active: Variant = _read_active_while_pressed(object, path, errors)
 	if errors.size() != error_count_before:
 		return {"ok": false, "data": {}}
-	return {
-		"ok": true,
-		"data": {
-			"id": object_id,
-			"type": OBJECT_CATALOG.TYPE_PRESSURE_PLATE,
-			"rect": rect,
-			"target_id": target_id,
-			"active_while_pressed": active,
-		},
+	var plate := {
+		"id": object_id,
+		"type": OBJECT_CATALOG.TYPE_PRESSURE_PLATE,
+		"rect": rect,
+		"active_while_pressed": active,
 	}
+	return {"ok": true, "data": plate.merged(links)}
 
 
 static func _read_pressure_plate_rect(
@@ -1004,19 +987,29 @@ static func _read_pressure_plate_rect(
 	return rect
 
 
-static func _read_pressure_target_id(
-	object: Dictionary,
-	path: String,
-	errors: Array[String]
-) -> String:
-	if not _require_key(object, "target_id", path, errors):
-		return ""
-	return _read_stable_id(
-		object["target_id"],
-		"%s.target_id" % path,
-		MAX_OBJECT_ID_LENGTH,
-		errors
-	)
+static func _read_link_fields(
+	object: Dictionary, path: String, errors: Array[String]
+) -> Dictionary:
+	if object.has("target_id") == object.has("target_ids"):
+		errors.append("%s must have exactly one of target_id or target_ids." % path)
+		return {}
+	if object.has("target_id"):
+		var id := _read_stable_id(
+			object["target_id"], "%s.target_id" % path, MAX_OBJECT_ID_LENGTH, errors
+		)
+		return {"target_id": id}
+	var values: Variant = object["target_ids"]
+	if not values is Array or values.is_empty() or values.size() > MAX_OBJECTS:
+		errors.append("%s.target_ids must contain 1 to %d object IDs." % [path, MAX_OBJECTS])
+		return {}
+	var ids: Array[String] = []
+	for index in values.size():
+		var item_path := "%s.target_ids[%d]" % [path, index]
+		var id := _read_stable_id(values[index], item_path, MAX_OBJECT_ID_LENGTH, errors)
+		if id in ids:
+			errors.append("%s repeats target '%s'." % [item_path, id])
+		ids.append(id)
+	return OBJECT_CATALOG.link_fields(ids)
 
 
 static func _read_active_while_pressed(
@@ -1290,23 +1283,25 @@ static func _validate_spike_trap_placements(
 
 
 static func _validate_links(
-	objects: Array[Dictionary],
-	declared_object_ids: Dictionary,
-	errors: Array[String]
+	objects: Array[Dictionary], declared_object_ids: Dictionary, errors: Array[String]
 ) -> void:
 	var objects_by_id := {}
 	for object: Dictionary in objects:
 		objects_by_id[object["id"]] = object
 
+	var claims := {}
 	for object: Dictionary in objects:
-		if _is_link_controller(object):
+		if not _is_link_controller(object):
+			continue
+		for target_id in OBJECT_CATALOG.link_target_ids(object):
 			_validate_controller_target(
-				object,
-				objects_by_id,
-				declared_object_ids,
-				errors
+				object, target_id, objects_by_id, declared_object_ids, errors
 			)
-	_validate_controller_conflicts(objects, errors)
+			if not claims.has(target_id):
+				claims[target_id] = [] as Array[Dictionary]
+			claims[target_id].append(object)
+	for target_id: String in claims:
+		_validate_target_claims(target_id, claims[target_id], errors)
 
 
 static func _is_link_controller(object: Dictionary) -> bool:
@@ -1318,13 +1313,13 @@ static func _is_link_controller(object: Dictionary) -> bool:
 
 static func _validate_controller_target(
 	object: Dictionary,
+	target_id: String,
 	objects_by_id: Dictionary,
 	declared_object_ids: Dictionary,
 	errors: Array[String]
 ) -> void:
 	var label := _controller_label(object)
 	var object_id: String = object["id"]
-	var target_id: String = object["target_id"]
 	if _invalid_target_reference(
 		label, object_id, target_id, objects_by_id, declared_object_ids, errors
 	):
@@ -1341,8 +1336,10 @@ static func _validate_controller_target(
 	if object["type"] == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
 		requirement = "a toggle platform, wall or lift"
 	errors.append(
-		"%s '%s' target '%s' must be %s; got '%s'."
-		% [label, object_id, target_id, requirement, target["type"]]
+		(
+			"%s '%s' target '%s' must be %s; got '%s'."
+			% [label, object_id, target_id, requirement, target["type"]]
+		)
 	)
 
 
@@ -1394,23 +1391,6 @@ static func _validate_pressure_target_state(
 		)
 		% [plate["id"], target["id"], expected]
 	)
-
-
-static func _validate_controller_conflicts(
-	objects: Array[Dictionary],
-	errors: Array[String]
-) -> void:
-	var claims := {}
-	for object: Dictionary in objects:
-		if not _is_link_controller(object):
-			continue
-		var target_id: String = object["target_id"]
-		if not claims.has(target_id):
-			claims[target_id] = [] as Array[Dictionary]
-		var target_claims: Array[Dictionary] = claims[target_id]
-		target_claims.append(object)
-	for target_id: String in claims:
-		_validate_target_claims(target_id, claims[target_id], errors)
 
 
 static func _validate_target_claims(
@@ -1553,11 +1533,9 @@ static func _collect_warnings(
 	var solids: Array[Rect2] = []
 	var targeted_platforms := {}
 	for object: Dictionary in objects:
-		if object["type"] in [
-			OBJECT_CATALOG.TYPE_HINGE,
-			OBJECT_CATALOG.TYPE_PRESSURE_PLATE,
-		]:
-			targeted_platforms[object["target_id"]] = true
+		if _is_link_controller(object):
+			for target_id in OBJECT_CATALOG.link_target_ids(object):
+				targeted_platforms[target_id] = true
 			continue
 		var support := _support_definition(object)
 		if support.is_empty():

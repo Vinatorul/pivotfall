@@ -40,6 +40,10 @@ const TOOL_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
 const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
 
+var linking_hinge_id := ""
+var linking_pressure_plate_id := ""
+var linking_target_id := ""
+
 @onready var editor_view: Control = $EditorView
 @onready var discard_dialog: ConfirmationDialog = $DiscardDialog
 @onready var file_transfer: LevelFileTransfer = $LevelFileTransfer
@@ -175,8 +179,6 @@ var pending_save_level_id := ""
 var pending_import_data: Dictionary = {}
 var pending_import_file_name := ""
 var loaded_user_level_id := ""
-var linking_hinge_id := ""
-var linking_pressure_plate_id := ""
 
 
 func _connect_panels() -> void:
@@ -607,30 +609,18 @@ func _connect_metadata_field(field: LineEdit, key: String) -> void:
 
 
 func _on_draft_changed() -> void:
-	if (
-		not selected_id.is_empty()
-		and draft.find_object(selected_id).is_empty()
-	):
+	if not selected_id.is_empty() and draft.find_object(selected_id).is_empty():
 		selected_id = ""
-	if (
-		not linking_hinge_id.is_empty()
-		and draft.find_object(linking_hinge_id).is_empty()
-	):
-		linking_hinge_id = ""
-		canvas.set_link_source("")
-	if (
-		not linking_pressure_plate_id.is_empty()
-		and draft.find_object(linking_pressure_plate_id).is_empty()
-	):
-		linking_pressure_plate_id = ""
-		canvas.set_link_source("")
+	if _is_linking():
+		var source := draft.find_object(_active_link_source_id())
+		var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+		if source.is_empty() or (not linking_target_id.is_empty() and linking_target_id not in ids):
+			_cancel_linking(false)
 
 	var document := draft.to_dictionary()
 	canvas.set_document(document)
 	canvas.set_selected_id(selected_id)
-	validation_result = (
-		LEVEL_DATA_VALIDATOR.validate_and_normalize(document)
-	)
+	validation_result = LEVEL_DATA_VALIDATOR.validate_and_normalize(document)
 	_sync_metadata_fields(document)
 	_rebuild_inspector()
 	_refresh_inspector_hint()
@@ -981,7 +971,7 @@ func _begin_pressure_linking(plate_id: String) -> void:
 	_begin_link_mode(plate_id, TOOL_PRESSURE_PLATE)
 
 
-func _begin_link_mode(source_id: String, source_type: String) -> void:
+func _begin_link_mode(source_id: String, source_type: String, slot := 0) -> void:
 	var source := draft.find_object(source_id)
 	if source.is_empty() or source.get("type", "") != source_type:
 		return
@@ -993,11 +983,10 @@ func _begin_link_mode(source_id: String, source_type: String) -> void:
 		_cancel_linking(false)
 		_rebuild_inspector()
 		_refresh_inspector_hint()
-		_set_notice(
-			_missing_link_target_notice(source_type),
-			true
-		)
+		_set_notice(_missing_link_target_notice(source_type), true)
 		return
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+	linking_target_id = ids[slot] if slot < ids.size() else ""
 	_set_linking_source(source_id, source_type)
 	canvas.set_link_source(source_id)
 	_refresh_inspector_hint()
@@ -1009,23 +998,15 @@ func _on_link_target_requested(target_id: String) -> void:
 	if source_id.is_empty():
 		return
 	if target_id.is_empty():
-		_set_notice(
-			"Нужен механизм: выберите его на поле.",
-			true
-		)
+		_set_notice("Нужен механизм: выберите его на поле.", true)
 		return
 
 	var source_type := _active_link_source_type()
 	var target := draft.find_object(target_id)
-	if not _is_link_target_type(
-		source_type, str(target.get("type", ""))
-	):
-		_set_notice(
-			_invalid_link_target_notice(source_type),
-			true
-		)
+	if not _is_link_target_type(source_type, str(target.get("type", ""))):
+		_set_notice(_invalid_link_target_notice(source_type), true)
 		return
-	_set_link_target(source_id, source_type, target_id)
+	_set_link_target(source_id, linking_target_id, target_id)
 
 
 func _cancel_linking(show_notice := true) -> void:
@@ -1033,6 +1014,7 @@ func _cancel_linking(show_notice := true) -> void:
 		return
 	linking_hinge_id = ""
 	linking_pressure_plate_id = ""
+	linking_target_id = ""
 	canvas.set_link_source("")
 	_refresh_inspector_hint()
 	if show_notice:
@@ -1062,7 +1044,7 @@ func _active_link_source_type() -> String:
 
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
-		return "Сначала поставьте механизм, затем назначьте target."
+		return "Сначала добавьте механизм на поле."
 	return "Сначала нужна платформа, ворота или лифт."
 
 
@@ -1078,21 +1060,11 @@ func _invalid_link_target_notice(source_type: String) -> String:
 	return "С плитой можно связать платформу, ворота или лифт."
 
 
-func _hinge_targets() -> Array[Dictionary]:
-	return _link_targets(TOOL_HINGE)
-
-
-func _pressure_targets() -> Array[Dictionary]:
-	return _link_targets(TOOL_PRESSURE_PLATE)
-
-
-func _link_targets(source_type: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
+func _link_targets(source_type: String) -> Array[String]:
+	var result: Array[String] = []
 	for object: Dictionary in draft.to_dictionary().get("objects", []):
-		if _is_link_target_type(
-			source_type, str(object.get("type", ""))
-		):
-			result.append(object)
+		if _is_link_target_type(source_type, str(object.get("type", ""))):
+			result.append(object["id"])
 	return result
 
 
@@ -1216,40 +1188,33 @@ func _refresh_inspector_hint() -> void:
 		)
 		inspector_hint.modulate = Color(1.0, 0.82, 0.36)
 		return
-	if selected.get("type", "") == TOOL_PRESSURE_PLATE:
-		var target_id := str(selected.get("target_id", ""))
-		var target := draft.find_object(target_id)
-		if target_id.is_empty() or not _is_pressure_target_type(
-			str(target.get("type", ""))
-		):
-			inspector_hint.text = "TARGET НЕ НАЗНАЧЕН\nЦель плиты — платформа, ворота или лифт."
-			inspector_hint.modulate = Color(0.973, 0.58, 0.267)
-			return
-		inspector_hint.text = "Игрок или враг удерживает цель, пока стоит на плите."
-		return
-	if selected.get("type", "") == TOOL_HINGE:
-		var target_id := str(selected.get("target_id", ""))
-		var target := draft.find_object(target_id)
-		if (
-			target_id.is_empty()
-			or target.is_empty()
-			or not _is_hinge_target_type(
-				str(target.get("type", ""))
-			)
-		):
-			inspector_hint.text = (
-				"TARGET НЕ НАЗНАЧЕН\n"
-				+ "Выберите механизм в свойствах."
-			)
-			inspector_hint.modulate = Color(0.973, 0.58, 0.267)
-			return
-		inspector_hint.text = "Удар игрока, рывок толкача или снаряд приводит механизм в действие."
+	if selected.get("type", "") in [TOOL_PRESSURE_PLATE, TOOL_HINGE]:
+		_refresh_link_hint(selected)
 		return
 	inspector_hint.text = (
 		"Enter или выход из поля — применить.\n"
 		+ "На арене объект можно перетащить или сдвинуть стрелками."
 	)
 	inspector_hint.modulate = Color(0.439, 0.502, 0.616)
+
+
+func _refresh_link_hint(source: Dictionary) -> void:
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+	inspector_hint.modulate = Color(0.973, 0.58, 0.267)
+	if ids.is_empty():
+		inspector_hint.text = "TARGET НЕ НАЗНАЧЕН\nВыберите цель в списке или на поле."
+		return
+	for target_id in ids:
+		var target := draft.find_object(target_id)
+		if not _is_link_target_type(source["type"], target.get("type", "")):
+			inspector_hint.text = "Замените или уберите цель «%s»." % target_id
+			return
+	inspector_hint.modulate = Color(0.439, 0.827, 0.816)
+	inspector_hint.text = (
+		"Пока игрок или враг стоит на плите, она удерживает все выбранные механизмы."
+		if source["type"] == TOOL_PRESSURE_PLATE
+		else "Удар игрока, рывок толкача или снаряд запускает все выбранные механизмы."
+	)
 
 
 func _delete_selected() -> void:
@@ -1277,6 +1242,7 @@ func _duplicate_selected() -> void:
 	var new_id := draft.make_unique_id("%s_copy" % object["id"])
 	duplicate["id"] = new_id
 	if duplicate.get("type", "") == TOOL_PRESSURE_PLATE:
+		duplicate.erase("target_ids")
 		duplicate["target_id"] = ""
 	if LEVEL_OBJECT_CATALOG.is_in_category(
 		str(duplicate["type"]),
@@ -2055,13 +2021,11 @@ func _refresh_load_options(select_id := "") -> String:
 func _start_playtest() -> void:
 	if is_instance_valid(playtest_runtime) or playtest_transitioning:
 		return
-	if not linking_hinge_id.is_empty():
+	if _is_linking():
 		_cancel_linking(false)
 	_commit_all_metadata()
 
-	var encoded: Dictionary = LEVEL_DATA_CODEC.encode(
-		draft.to_dictionary()
-	)
+	var encoded: Dictionary = LEVEL_DATA_CODEC.encode(draft.to_dictionary())
 	if not bool(encoded.get("ok", false)):
 		validation_result = encoded
 		_refresh_validation()
@@ -2205,9 +2169,7 @@ func _rebuild_inspector() -> void:
 			var position: Array = object["position"]
 			_add_numeric_property("X", "position:0", position[0])
 			_add_numeric_property("Y", "position:1", position[1])
-			_add_hinge_target_property(
-				str(object.get("target_id", ""))
-			)
+			_add_link_properties(object)
 	syncing_ui = false
 
 
@@ -2242,14 +2204,16 @@ func _add_rect_object_properties(object: Dictionary) -> void:
 func _add_pressure_plate_properties(object: Dictionary, rect: Array) -> void:
 	_add_numeric_property("WIDTH", "rect:2", rect[2])
 	_add_readonly_property("HEIGHT", "20")
-	var target_id := str(object.get("target_id", ""))
-	_add_pressure_target_property(target_id)
-	if draft.find_object(target_id).get("type") == TOOL_LIFT:
-		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ")
+	_add_link_properties(object)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(object)
+	var lifts := 0
+	for target_id in ids:
+		if draft.find_object(target_id).get("type") == TOOL_LIFT:
+			lifts += 1
+	if lifts > 0:
+		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ" if lifts == ids.size() else "ВКЛ / ВНИЗ")
 		return
-	_add_pressed_state_property(
-		bool(object.get("active_while_pressed", true))
-	)
+	_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
 
 
 func _add_readonly_property(label_text: String, value: String) -> void:
@@ -2423,58 +2387,53 @@ func _behavior_preset(object: Dictionary) -> String:
 	)
 
 
-func _add_hinge_target_property(current_target_id: String) -> void:
-	_add_link_target_property(
-		current_target_id, TOOL_HINGE, _hinge_targets()
-	)
-
-
-func _add_pressure_target_property(current_target_id: String) -> void:
-	_add_link_target_property(
-		current_target_id, TOOL_PRESSURE_PLATE, _pressure_targets()
-	)
+func _add_link_properties(source: Dictionary) -> void:
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+	var source_type: String = source["type"]
+	var targets := _link_targets(source_type)
+	var used := {}
+	for target_id in ids:
+		used[target_id] = true
+	for slot in ids.size():
+		_add_link_target_property(source_type, slot, ids[slot], targets, used)
+	if ids.is_empty() or targets.any(func(id: String) -> bool: return not used.has(id)):
+		_add_link_target_property(source_type, ids.size(), "", targets, used)
 
 
 func _add_link_target_property(
-	current_target_id: String,
-	source_type: String,
-	targets: Array[Dictionary]
+	source_type: String, slot: int, current_id: String, targets: Array[String], used: Dictionary
 ) -> void:
 	var source_id := selected_id
-	var row := _make_property_row("TARGET")
+	var label := "TARGET" if slot == 0 else "ЦЕЛЬ %d" % (slot + 1)
+	var row := _make_property_row("+ ЦЕЛЬ" if slot > 0 and current_id.is_empty() else label)
 	var options := OptionButton.new()
 	options.fit_to_longest_item = false
-	options.select(_populate_target_options(options, current_target_id, targets))
+	options.select(_populate_target_options(options, current_id, targets, used))
+	options.tooltip_text = current_id
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.item_selected.connect(
 		func(index: int) -> void:
-			if syncing_ui:
-				return
-			var target_id := str(options.get_item_metadata(index))
-			_set_link_target(source_id, source_type, target_id)
+			if not syncing_ui:
+				_set_link_target(source_id, current_id, str(options.get_item_metadata(index)))
 	)
 	row.add_child(options)
 	var choose_button := Button.new()
-	choose_button.text = "ВЫБРАТЬ НА ПОЛЕ"
-	choose_button.custom_minimum_size = Vector2(184, 30)
-	choose_button.pressed.connect(
-		_begin_link_mode.bind(source_id, source_type)
-	)
-	properties.add_child(choose_button)
+	choose_button.text = "Поле"
+	choose_button.tooltip_text = "Выбрать цель на поле"
+	choose_button.pressed.connect(_begin_link_mode.bind(source_id, source_type, slot))
+	row.add_child(choose_button)
 
 
 func _populate_target_options(
-	options: OptionButton,
-	current_target_id: String,
-	targets: Array[Dictionary]
+	options: OptionButton, current_target_id: String, targets: Array[String], used: Dictionary
 ) -> int:
-	options.add_item("— НЕ НАЗНАЧЕНА —")
+	options.add_item("Выбрать" if current_target_id.is_empty() else "Убрать")
 	options.set_item_metadata(0, "")
-	options.set_item_tooltip(0, "Цель не назначена")
 	var selected_index := 0
 	var found_current := current_target_id.is_empty()
-	for target: Dictionary in targets:
-		var target_id := str(target["id"])
+	for target_id in targets:
+		if target_id != current_target_id and used.has(target_id):
+			continue
 		var index := options.item_count
 		options.add_item(target_id)
 		options.set_item_metadata(index, target_id)
@@ -2492,26 +2451,31 @@ func _populate_target_options(
 	return selected_index
 
 
-func _set_link_target(
-	source_id: String,
-	source_type: String,
-	target_id: String
-) -> void:
-	_cancel_linking(false)
-	var changes := {"target_id": target_id}
-	if source_type == TOOL_PRESSURE_PLATE and draft.find_object(target_id).get("type") == TOOL_LIFT:
-		changes["active_while_pressed"] = true
-	draft.update_object(source_id, changes)
-	if target_id.is_empty():
-		var source_name := "шарнира" if source_type == TOOL_HINGE else "плиты"
-		_set_notice(
-			"Target %s снят; назначьте механизм." % source_name,
-			true
-		)
+func _set_link_target(source_id: String, previous_id: String, target_id: String) -> void:
+	var source := draft.find_object(source_id)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+	if target_id != previous_id and target_id in ids:
+		_set_notice("Эта цель уже выбрана.", true)
 		return
-	_set_notice(
-		"Связь '%s' -> '%s' назначена." % [source_id, target_id]
-	)
+	_cancel_linking(false)
+	if target_id.is_empty():
+		ids.erase(previous_id)
+	elif previous_id.is_empty():
+		ids.append(target_id)
+	elif previous_id in ids:
+		ids[ids.find(previous_id)] = target_id
+	var changes := LEVEL_OBJECT_CATALOG.link_fields(ids)
+	if (
+		source.get("type") == TOOL_PRESSURE_PLATE
+		and draft.find_object(target_id).get("type") == TOOL_LIFT
+	):
+		changes["active_while_pressed"] = true
+	if not draft.update_object(source_id, changes):
+		return
+	if target_id.is_empty():
+		_set_notice("Связь с «%s» удалена." % previous_id)
+		return
+	_set_notice("«%s» управляет «%s»." % [source_id, target_id])
 
 
 func _make_property_row(label_text: String) -> HBoxContainer:

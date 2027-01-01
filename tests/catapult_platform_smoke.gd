@@ -766,7 +766,9 @@ func _test_editor_vertical_slice() -> void:
 
 	editor.canvas.call(
 		"_begin_primary_action",
-		Vector2(500, 300) * 0.6
+		editor.canvas.call(
+			"_logical_point_to_local", Vector2(500, 300), editor.canvas.call("_canvas_view_rect")
+		)
 	)
 	await process_frame
 	var placed_id: String = editor.selected_id

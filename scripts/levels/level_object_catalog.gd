@@ -97,6 +97,21 @@ static func is_supported_type(type_id: String) -> bool:
 	return _SUPPORTED_TYPES.has(type_id)
 
 
+static func link_target_ids(source: Dictionary) -> Array[String]:
+	var ids: Array[String] = []
+	if source.has("target_ids"):
+		ids.assign(source["target_ids"])
+	elif not str(source.get("target_id", "")).is_empty():
+		ids.append(source["target_id"])
+	return ids
+
+
+static func link_fields(ids: Array[String]) -> Dictionary:
+	if ids.size() > 1:
+		return {"target_ids": ids}
+	return {"target_id": "" if ids.is_empty() else ids[0]}
+
+
 static func category_types(category: Category) -> Array[String]:
 	match category:
 		Category.RECT:

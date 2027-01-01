@@ -102,7 +102,7 @@ func _toggle_menu() -> void:
 
 
 func _open_menu() -> void:
-	if context_suppressed:
+	if context_suppressed or get_tree().paused:
 		return
 
 	selected_index = _current_arena_index()
