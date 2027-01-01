@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const LEVEL_DATA_CODEC := preload(
 	"res://scripts/levels/level_data_codec.gd"
@@ -342,18 +343,7 @@ func _test_editor_vertical_slice() -> void:
 		) == [420, 300, 120, 20],
 		"Spike click default is not the canonical 120 x 20 rect."
 	)
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(420, 300) * 0.6
-	)
-	editor.canvas.call(
-		"_update_drag",
-		Vector2(540, 300) * 0.6
-	)
-	editor.canvas.call(
-		"_finish_primary_action",
-		Vector2(540, 300) * 0.6
-	)
+	CANVAS_INPUT.drag(editor.canvas, Vector2(420, 300), Vector2(540, 300))
 	await process_frame
 	var spike_id: String = editor.selected_id
 	var placed := editor.draft.find_object(spike_id)
@@ -365,18 +355,7 @@ func _test_editor_vertical_slice() -> void:
 	)
 
 	editor.call("_set_tool", "select")
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(480, 310) * 0.6
-	)
-	editor.canvas.call(
-		"_update_drag",
-		Vector2(500, 310) * 0.6
-	)
-	editor.canvas.call(
-		"_finish_primary_action",
-		Vector2(500, 310) * 0.6
-	)
+	CANVAS_INPUT.drag(editor.canvas, Vector2(480, 310), Vector2(500, 310))
 	await process_frame
 	var moved := editor.draft.find_object(spike_id)
 	_expect(

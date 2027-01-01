@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload("res://scenes/level_runtime_arena.tscn")
 const LEVEL_DATA_CODEC := preload(
@@ -438,10 +439,7 @@ func _test_editor_vertical_slice() -> void:
 		and editor.shove_button.button_pressed,
 		"Physical 6 did not select the shove tool."
 	)
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(700, 420) * 0.6
-	)
+	CANVAS_INPUT.press(editor.canvas, Vector2(700, 420))
 	await process_frame
 
 	var placed_id: String = editor.selected_id

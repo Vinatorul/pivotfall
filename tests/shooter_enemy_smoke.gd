@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload("res://scenes/level_runtime_arena.tscn")
 const LEVEL_DATA_CODEC := preload(
@@ -1026,10 +1027,7 @@ func _test_editor_vertical_slice() -> void:
 		"Physical 7 did not select and reveal the shooter tool."
 	)
 
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(700, 420) * 0.6
-	)
+	CANVAS_INPUT.press(editor.canvas, Vector2(700, 420))
 	await process_frame
 	var placed_id: String = editor.selected_id
 	var placed := editor.draft.find_object(placed_id)
