@@ -397,7 +397,7 @@ func _test_long_help(runner: CampaignRunner) -> void:
 		(
 			menu.is_open()
 			and paused
-			and menu.arena_label.text == "10 · Противовес · 10/16"
+			and menu.arena_label.text == "10 · Противовес · 10/17"
 			and objective in menu.objective_label.text
 			and menu.objective_label.visible_characters == -1
 		),

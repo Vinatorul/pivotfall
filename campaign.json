@@ -83,6 +83,11 @@
 			"level_id": "tower_assault",
 			"path": "res://levels/tower_assault.json",
 			"catalog_title": "Arena 16 / Штурм"
+		},
+		{
+			"level_id": "smb_v1",
+			"path": "res://levels/smb_v1.json",
+			"catalog_title": "Arena 17 / Стейк с овощами"
 		}
 	]
 }

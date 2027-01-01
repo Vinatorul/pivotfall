@@ -104,6 +104,70 @@ const EXPECTED_LEVELS: Array[Dictionary] = [
 		},
 		"links": [["hinge", "lift_2"]],
 	},
+	{
+		"id": "smb_v1",
+		"path": "res://levels/smb_v1.json",
+		"catalog_title": "Arena 17 / Стейк с овощами",
+		"title": "STEAK AND VEGGIES",
+		"objective": "СТОЛКНИ ВРАГОВ В ЯМУ ИЛИ НА ШИПЫ",
+		"enemy_count": 5,
+		"object_ids": [
+			"bridge",
+			"double_jump",
+			"hinge",
+			"hinge_2",
+			"hinge_3",
+			"hinge_copy",
+			"hinge_copy_copy",
+			"hinge_copy_copy_2",
+			"hinge_copy_copy_copy",
+			"left_floor",
+			"lift",
+			"lift_2",
+			"lift_5",
+			"lift_5_copy",
+			"lift_5_copy_copy",
+			"lift_5_copy_copy_copy",
+			"lift_5_copy_copy_copy_copy",
+			"plate",
+			"player_start",
+			"right_floor",
+			"shooter",
+			"shove",
+			"shove_3",
+			"shove_8",
+			"shove_9",
+			"spikes",
+			"spikes_2",
+			"spikes_2_copy",
+			"spikes_2_copy_copy",
+			"spikes_2_copy_copy_copy",
+			"spikes_2_copy_copy_copy_copy",
+			"spikes_2_copy_copy_copy_copy_copy",
+		],
+		"type_counts": {
+			"double_jump_pickup": 1,
+			"hinge": 7,
+			"player_spawn": 1,
+			"pressure_plate": 1,
+			"shooter_enemy": 1,
+			"shove_enemy": 4,
+			"solid_rect": 2,
+			"spike_trap": 7,
+			"toggle_platform": 1,
+			"vertical_platform": 7,
+		},
+		"links": [
+			["hinge", "lift_5"],
+			["hinge_2", "lift"],
+			["hinge_3", "lift_2"],
+			["hinge_copy", "lift_5_copy_copy"],
+			["hinge_copy_copy", "lift_5_copy_copy_copy"],
+			["hinge_copy_copy_copy", "lift_5_copy_copy_copy_copy"],
+			["hinge_copy_copy_2", "lift_5_copy"],
+			["plate", "bridge"],
+		],
+	},
 ]
 
 var failures: Array[String] = []
@@ -237,12 +301,12 @@ func _test_level(expected: Dictionary) -> void:
 
 	for raw_link: Variant in expected["links"]:
 		var link := raw_link as Array
-		var hinge := runtime.get_level_object(str(link[0])) as Hinge
+		var trigger := runtime.get_level_object(str(link[0]))
 		var target := runtime.get_level_object(str(link[1]))
 		_expect(
-			is_instance_valid(hinge)
+			(trigger is Hinge or trigger is PressurePlate)
 			and is_instance_valid(target)
-			and hinge.target == target,
+			and trigger.get("target") == target,
 			"Community level '%s' lost link '%s' -> '%s'."
 			% [level_id, link[0], link[1]]
 		)

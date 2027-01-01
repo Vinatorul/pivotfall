@@ -1,0 +1,195 @@
+{
+	"schema_version": 1,
+	"level_id": "smb_v1",
+	"title": "STEAK AND VEGGIES",
+	"objective": "СТОЛКНИ ВРАГОВ В ЯМУ ИЛИ НА ШИПЫ",
+	"clear_message": "АРЕНА ПРОЙДЕНА  /  ПЕРЕЗАПУСК...",
+	"canvas": {
+		"width": 960,
+		"height": 540,
+		"grid_size": 20
+	},
+	"objects": [
+		{
+			"id": "left_floor",
+			"type": "solid_rect",
+			"rect": [32, 496, 368, 44],
+			"one_way": false
+		},
+		{
+			"id": "right_floor",
+			"type": "solid_rect",
+			"rect": [560, 496, 368, 44],
+			"one_way": false
+		},
+		{
+			"id": "player_start",
+			"type": "player_spawn",
+			"position": [150, 450]
+		},
+		{
+			"id": "lift",
+			"type": "vertical_platform",
+			"position": [680, 300]
+		},
+		{
+			"id": "lift_5",
+			"type": "vertical_platform",
+			"position": [600, 300]
+		},
+		{
+			"id": "hinge",
+			"type": "hinge",
+			"position": [600, 460],
+			"target_id": "lift_5"
+		},
+		{
+			"id": "hinge_2",
+			"type": "hinge",
+			"position": [680, 460],
+			"target_id": "lift"
+		},
+		{
+			"id": "hinge_3",
+			"type": "hinge",
+			"position": [760, 460],
+			"target_id": "lift_2"
+		},
+		{
+			"id": "lift_2",
+			"type": "vertical_platform",
+			"position": [760, 300]
+		},
+		{
+			"id": "shooter",
+			"type": "shooter_enemy",
+			"position": [820, 460],
+			"behavior_preset": "standard"
+		},
+		{
+			"id": "spikes",
+			"type": "spike_trap",
+			"rect": [540, 460, 240, 20]
+		},
+		{
+			"id": "lift_5_copy",
+			"type": "vertical_platform",
+			"position": [520, 300]
+		},
+		{
+			"id": "lift_5_copy_copy",
+			"type": "vertical_platform",
+			"position": [440, 300]
+		},
+		{
+			"id": "lift_5_copy_copy_copy",
+			"type": "vertical_platform",
+			"position": [360, 300]
+		},
+		{
+			"id": "lift_5_copy_copy_copy_copy",
+			"type": "vertical_platform",
+			"position": [280, 300]
+		},
+		{
+			"id": "hinge_copy",
+			"type": "hinge",
+			"position": [440, 460],
+			"target_id": "lift_5_copy_copy"
+		},
+		{
+			"id": "hinge_copy_copy",
+			"type": "hinge",
+			"position": [360, 460],
+			"target_id": "lift_5_copy_copy_copy"
+		},
+		{
+			"id": "hinge_copy_copy_copy",
+			"type": "hinge",
+			"position": [280, 460],
+			"target_id": "lift_5_copy_copy_copy_copy"
+		},
+		{
+			"id": "hinge_copy_copy_2",
+			"type": "hinge",
+			"position": [520, 460],
+			"target_id": "lift_5_copy"
+		},
+		{
+			"id": "shove",
+			"type": "shove_enemy",
+			"position": [720, 60],
+			"direction": -1,
+			"behavior_preset": "standard"
+		},
+		{
+			"id": "shove_3",
+			"type": "shove_enemy",
+			"position": [760, 80],
+			"direction": -1,
+			"behavior_preset": "standard"
+		},
+		{
+			"id": "shove_8",
+			"type": "shove_enemy",
+			"position": [700, 60],
+			"direction": -1,
+			"behavior_preset": "standard"
+		},
+		{
+			"id": "shove_9",
+			"type": "shove_enemy",
+			"position": [740, 80],
+			"direction": -1,
+			"behavior_preset": "standard"
+		},
+		{
+			"id": "double_jump",
+			"type": "double_jump_pickup",
+			"position": [140, 400]
+		},
+		{
+			"id": "plate",
+			"type": "pressure_plate",
+			"rect": [840, 460, 80, 20],
+			"active_while_pressed": false,
+			"target_id": "bridge"
+		},
+		{
+			"id": "bridge",
+			"type": "toggle_platform",
+			"rect": [640, 120, 160, 20],
+			"starts_active": true
+		},
+		{
+			"id": "spikes_2",
+			"type": "spike_trap",
+			"rect": [440, 220, 20, 20]
+		},
+		{
+			"id": "spikes_2_copy",
+			"type": "spike_trap",
+			"rect": [380, 220, 20, 20]
+		},
+		{
+			"id": "spikes_2_copy_copy",
+			"type": "spike_trap",
+			"rect": [320, 220, 20, 20]
+		},
+		{
+			"id": "spikes_2_copy_copy_copy",
+			"type": "spike_trap",
+			"rect": [260, 220, 20, 20]
+		},
+		{
+			"id": "spikes_2_copy_copy_copy_copy",
+			"type": "spike_trap",
+			"rect": [500, 220, 20, 20]
+		},
+		{
+			"id": "spikes_2_copy_copy_copy_copy_copy",
+			"type": "spike_trap",
+			"rect": [560, 220, 20, 20]
+		}
+	]
+}
