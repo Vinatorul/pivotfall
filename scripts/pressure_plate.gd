@@ -14,7 +14,7 @@ const OUTLINE_COLOR := Color(0.439, 0.827, 0.816, 0.9)
 @onready var outline: Line2D = $Outline
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D
 
-var target: TogglePlatform
+var target: Node
 var active_while_pressed := true
 var is_pressed := false
 var plate_size := DEFAULT_SIZE
@@ -30,7 +30,7 @@ func configure(rect: Rect2, active: bool) -> void:
 	active_while_pressed = active
 
 
-func configure_target(target_node: TogglePlatform) -> void:
+func configure_target(target_node: Node) -> void:
 	target = target_node
 	if is_inside_tree():
 		_sync_target_when_ready()
@@ -104,7 +104,7 @@ func _request_target_state() -> void:
 	if not is_instance_valid(target) or not target.is_inside_tree():
 		return
 	var desired := active_while_pressed if is_pressed else not active_while_pressed
-	target.request_active(desired)
+	target.call("request_active", desired)
 
 
 func _is_valid_occupant(body: Node2D) -> bool:

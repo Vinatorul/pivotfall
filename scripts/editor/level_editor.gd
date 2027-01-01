@@ -1025,11 +1025,7 @@ func _on_link_target_requested(target_id: String) -> void:
 			true
 		)
 		return
-	_cancel_linking(false)
-	draft.update_object(source_id, {"target_id": target_id})
-	_set_notice(
-		"Связь '%s' -> '%s' назначена." % [source_id, target_id]
-	)
+	_set_link_target(source_id, source_type, target_id)
 
 
 func _cancel_linking(show_notice := true) -> void:
@@ -1067,7 +1063,7 @@ func _active_link_source_type() -> String:
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Сначала поставьте механизм, затем назначьте target."
-	return "Сначала поставьте платформу или ворота для плиты."
+	return "Сначала нужна платформа, ворота или лифт."
 
 
 func _choose_link_target_notice(source_id: String, source_type: String) -> String:
@@ -1079,7 +1075,7 @@ func _choose_link_target_notice(source_id: String, source_type: String) -> Strin
 func _invalid_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Цель шарнира должна быть поддерживаемым механизмом."
-	return "Цель плиты должна быть платформой или воротами."
+	return "С плитой можно связать платформу, ворота или лифт."
 
 
 func _hinge_targets() -> Array[Dictionary]:
@@ -1226,10 +1222,7 @@ func _refresh_inspector_hint() -> void:
 		if target_id.is_empty() or not _is_pressure_target_type(
 			str(target.get("type", ""))
 		):
-			inspector_hint.text = (
-				"TARGET НЕ НАЗНАЧЕН\n"
-				+ "Плита управляет платформой или воротами."
-			)
+			inspector_hint.text = "TARGET НЕ НАЗНАЧЕН\nЦель плиты — платформа, ворота или лифт."
 			inspector_hint.modulate = Color(0.973, 0.58, 0.267)
 			return
 		inspector_hint.text = "Игрок или враг удерживает цель, пока стоит на плите."
@@ -2249,7 +2242,11 @@ func _add_rect_object_properties(object: Dictionary) -> void:
 func _add_pressure_plate_properties(object: Dictionary, rect: Array) -> void:
 	_add_numeric_property("WIDTH", "rect:2", rect[2])
 	_add_readonly_property("HEIGHT", "20")
-	_add_pressure_target_property(str(object.get("target_id", "")))
+	var target_id := str(object.get("target_id", ""))
+	_add_pressure_target_property(target_id)
+	if draft.find_object(target_id).get("type") == TOOL_LIFT:
+		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ")
+		return
 	_add_pressed_state_property(
 		bool(object.get("active_while_pressed", true))
 	)
@@ -2501,7 +2498,10 @@ func _set_link_target(
 	target_id: String
 ) -> void:
 	_cancel_linking(false)
-	draft.update_object(source_id, {"target_id": target_id})
+	var changes := {"target_id": target_id}
+	if source_type == TOOL_PRESSURE_PLATE and draft.find_object(target_id).get("type") == TOOL_LIFT:
+		changes["active_while_pressed"] = true
+	draft.update_object(source_id, changes)
 	if target_id.is_empty():
 		var source_name := "шарнира" if source_type == TOOL_HINGE else "плиты"
 		_set_notice(

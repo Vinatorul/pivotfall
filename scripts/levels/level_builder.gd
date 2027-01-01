@@ -545,12 +545,12 @@ static func _resolve_pressure_link(
 			"Object '%s' is not a pressure plate during link resolution."
 			% source_id
 		)
-	if not target is TogglePlatform:
+	if not (target is TogglePlatform or target is VerticalPlatform):
 		return (
 			"Pressure plate '%s' target '%s' is missing or incompatible."
 			% [source_id, target_id]
 		)
-	(source as PressurePlate).configure_target(target as TogglePlatform)
+	(source as PressurePlate).configure_target(target)
 	_append_link(
 		placements, geometry_parent, source, target, source_id,
 		PRESSURE_LINK_COLOR, "PressureLink"
