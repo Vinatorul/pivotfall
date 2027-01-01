@@ -151,7 +151,8 @@ static func _create_object(definition: Dictionary) -> Dictionary:
 					float(values[2]),
 					float(values[3])
 				),
-				bool(definition.get("one_way", false))
+				bool(definition.get("one_way", false)),
+				bool(definition.get("shoot_through", false))
 			)
 			return _object_success(solid, "geometry")
 

@@ -72,7 +72,7 @@ const ROOT_KEYS := [
 	"objects",
 ]
 const CANVAS_KEYS := ["width", "height", "grid_size"]
-const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way"]
+const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through"]
 const SPIKE_TRAP_KEYS := ["id", "type", "rect"]
 const PLAYER_SPAWN_KEYS := ["id", "type", "position"]
 const PATROL_ENEMY_KEYS := [
@@ -419,7 +419,6 @@ static func _validate_object(
 		OBJECT_CATALOG.TYPE_SOLID_RECT:
 			_reject_unknown_keys(object, SOLID_RECT_KEYS, path, errors)
 			var rect: Variant = null
-			var one_way := false
 			if _require_key(object, "rect", path, errors):
 				rect = _read_int_array(
 					object["rect"],
@@ -430,26 +429,21 @@ static func _validate_object(
 				if rect != null:
 					_validate_rect_bounds(rect, canvas_size, path, errors)
 
-			if object.has("one_way"):
-				var one_way_result: Variant = _read_boolean(
-					object["one_way"],
-					"%s.one_way" % path,
-					errors
-				)
-				if one_way_result != null:
-					one_way = one_way_result
+			var one_way: Variant = _read_boolean(
+				object.get("one_way", false), "%s.one_way" % path, errors
+			)
+			var shoot_through: Variant = _read_boolean(
+				object.get("shoot_through", false), "%s.shoot_through" % path, errors
+			)
+			if one_way and shoot_through:
+				errors.append("%s cannot be both one_way and shoot_through." % path)
 
 			if errors.size() != error_count_before:
 				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"rect": rect,
-					"one_way": one_way,
-				},
-			}
+			var solid := {"id": object_id, "type": object_type, "rect": rect, "one_way": one_way}
+			if shoot_through:
+				solid["shoot_through"] = true
+			return {"ok": true, "data": solid}
 
 		OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 			_reject_unknown_keys(

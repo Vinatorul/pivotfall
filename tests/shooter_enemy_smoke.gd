@@ -25,9 +25,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_builtin_schema_and_preview()
+	_test_grate_schema()
 	_test_arena_06_builtin_fixture()
 	await _test_builder_order_and_real_projectile()
 	await _test_cover_blocks_first_shot()
+	await _test_grate_collisions()
 	await _test_arena_05_real_clear()
 	await _test_arena_06_projectile_chain_and_clear()
 	await _test_editor_vertical_slice()
@@ -448,6 +450,22 @@ func _test_builtin_schema_and_preview() -> void:
 	)
 
 
+func _test_grate_schema() -> void:
+	var level := _make_open_lane_level()
+	var floor := _object_by_id(level, "floor")
+	floor["shoot_through"] = false
+	var exported := LEVEL_DATA_CODEC.encode(level)
+	_expect(
+		exported["ok"] and not "shoot_through" in exported["text"],
+		"Ordinary solids gained a new field in exported JSON."
+	)
+	floor["shoot_through"] = "true"
+	_expect_invalid(level, "a non-boolean shoot_through flag")
+	floor["shoot_through"] = true
+	floor["one_way"] = true
+	_expect_invalid(level, "a grate that also allows jumping through")
+
+
 func _test_builder_order_and_real_projectile() -> void:
 	var arena := await _create_embedded_runtime(
 		_make_open_lane_level()
@@ -657,6 +675,55 @@ func _test_cover_blocks_first_shot() -> void:
 		"Cover did not block both the telegraph and the first real shot."
 	)
 	await _cleanup_current_scene()
+
+
+func _test_grate_collisions() -> void:
+	var data: Dictionary = LEVEL_STORAGE.load_builtin_level("arena_05_data")["data"]
+	_object_by_id(data, "cover")["shoot_through"] = true
+	_object_by_id(data, "floor")["shoot_through"] = true
+	var arena := await _create_embedded_runtime(data)
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Could not load the grate fixture.")
+		await _cleanup_current_scene()
+		return
+
+	var enemy := arena.get_level_object("shooter_1") as ShooterEnemy
+	var player := arena.get_level_object("player_start") as Player
+	for _frame in range(60):
+		await physics_frame
+		if enemy.aim_is_locked:
+			break
+	_expect(player.is_on_floor() and enemy.is_on_floor(), "Actors fell through the grate.")
+	_check_grate_wall(player, enemy, arena.get_level_object("cover"))
+	var target := enemy.target_mark.global_position
+	_expect(
+		enemy.aim_is_locked and target.distance_to(player.global_position) < 1.0,
+		"A grate clipped the aim line."
+	)
+	for _frame in range(90):
+		await physics_frame
+		if player.is_defeated:
+			break
+	_expect(player.is_combat_defeat_active, "A real shot did not pass through the grate.")
+	await _cleanup_current_scene()
+
+
+func _check_grate_wall(player: Player, enemy: ShooterEnemy, wall: Node) -> void:
+	var hit := KinematicCollision2D.new()
+	_expect(
+		(
+			player.test_move(player.global_transform, Vector2(400, 0), hit)
+			and hit.get_collider() == wall
+		),
+		"The player could walk through a grate."
+	)
+	_expect(
+		(
+			enemy.test_move(enemy.global_transform, Vector2(-400, 0), hit)
+			and hit.get_collider() == wall
+		),
+		"The shooter could walk through a grate."
+	)
 
 
 func _test_arena_05_real_clear() -> void:
@@ -955,6 +1022,48 @@ func _test_arena_06_projectile_chain_and_clear() -> void:
 	await _cleanup_current_scene()
 
 
+func _test_collision_options(editor: LevelEditor) -> void:
+	editor.call("_select_object", "cover")
+	await process_frame
+	var options := _find_property_editor(editor, "COLLISION") as OptionButton
+	_expect(options.text == "SOLID", "Existing cover changed collision mode.")
+	options.item_selected.emit(1)
+	await process_frame
+	options = _find_property_editor(editor, "COLLISION") as OptionButton
+	_expect(options.text == "ONE WAY", "Could not select one-way collision.")
+	options.item_selected.emit(2)
+	await process_frame
+	options = _find_property_editor(editor, "COLLISION") as OptionButton
+	var cover := editor.draft.find_object("cover")
+	_expect(
+		options.text == "GRATE" and cover["shoot_through"] and not cover["one_way"],
+		"Switching to a grate did not replace one-way collision."
+	)
+	_check_grate_preview(editor.canvas)
+	editor.call("_undo")
+	await process_frame
+	var preview: Dictionary = editor.canvas.call("_shooter_preview", [780, 450])
+	_expect(
+		editor.draft.find_object("cover")["one_way"] and preview["blocker_id"] == "cover",
+		"Undo did not restore the bullet-blocking one-way cover."
+	)
+	options = _find_property_editor(editor, "COLLISION") as OptionButton
+	options.item_selected.emit(0)
+	await process_frame
+	_expect(not editor.draft.is_dirty(), "Restoring SOLID left the draft dirty.")
+
+
+func _check_grate_preview(canvas: LevelEditorCanvas) -> void:
+	var preview: Dictionary = canvas.call("_shooter_preview", [780, 450])
+	_expect(preview["blocker_id"] == "", "A grate blocked the editor aim line.")
+	var supports: Array[Dictionary] = canvas.call("_support_collision_rects")
+	_expect(_dictionary_index_by_id(supports, "cover") >= 0, "A grate lost editor support.")
+	var lower_aim := LevelEditorCanvas.shooter_aim_preview(
+		Vector2(780, 477), Vector2(120, 476), supports
+	)
+	_expect(lower_aim["blocker_id"] == "", "A grate blocked the lift passenger aim line.")
+
+
 func _test_editor_vertical_slice() -> void:
 	var editor := EDITOR_SCENE.instantiate() as LevelEditor
 	root.add_child(editor)
@@ -983,6 +1092,7 @@ func _test_editor_vertical_slice() -> void:
 		"Editor did not open Arena 05 as a clean built-in draft."
 	)
 
+	await _test_collision_options(editor)
 	editor.call("_select_object", "shooter_1")
 	await process_frame
 	var preset_options := (
@@ -1198,11 +1308,7 @@ func _test_arena_06_editor_lifecycle() -> void:
 		is_instance_valid(collision_options)
 		and collision_options.selected >= 0
 	):
-		selected_collision = bool(
-			collision_options.get_item_metadata(
-				collision_options.selected
-			)
-		)
+		selected_collision = _selected_option_metadata(collision_options)["one_way"]
 		selected_collision_text = collision_options.get_item_text(
 			collision_options.selected
 		)

@@ -816,12 +816,7 @@ func _draw_object(
 			var rect_values: Variant = object.get("rect")
 			if not _is_number_array(rect_values, 4):
 				return
-			_draw_solid(
-				rect_values,
-				view_rect,
-				alpha,
-				bool(object.get("one_way", false))
-			)
+			_draw_solid(rect_values, view_rect, alpha, object)
 
 		TOOL_SPIKE_TRAP:
 			var rect_values: Variant = object.get("rect")
@@ -978,30 +973,21 @@ func _draw_object(
 
 
 func _draw_solid(
-	rect_values: Array,
-	view_rect: Rect2,
-	alpha: float,
-	one_way := false
+	rect_values: Array, view_rect: Rect2, alpha: float, object: Dictionary = {}
 ) -> void:
 	var logical_rect := _rect_from_payload(rect_values)
 	var local_rect := _logical_rect_to_local(logical_rect, view_rect)
-	var body_color := (
-		COLOR_ONE_WAY_SOLID if one_way else COLOR_SOLID
-	)
-	var edge_color := (
-		COLOR_ONE_WAY_EDGE if one_way else COLOR_SOLID_EDGE
-	)
+	if object.get("shoot_through", false):
+		LevelSolidRect.draw_grate(self, local_rect, _canvas_scale(), alpha)
+		return
+	var one_way := bool(object.get("one_way", false))
+	var body_color := COLOR_ONE_WAY_SOLID if one_way else COLOR_SOLID
+	var edge_color := COLOR_ONE_WAY_EDGE if one_way else COLOR_SOLID_EDGE
 	draw_rect(local_rect, _with_alpha(body_color, alpha))
 
 	var edge_height := minf(TOP_EDGE_HEIGHT, logical_rect.size.y)
-	var logical_edge := Rect2(
-		logical_rect.position,
-		Vector2(logical_rect.size.x, edge_height)
-	)
-	draw_rect(
-		_logical_rect_to_local(logical_edge, view_rect),
-		_with_alpha(edge_color, alpha)
-	)
+	var logical_edge := Rect2(logical_rect.position, Vector2(logical_rect.size.x, edge_height))
+	draw_rect(_logical_rect_to_local(logical_edge, view_rect), _with_alpha(edge_color, alpha))
 
 
 func _draw_spike_trap(
@@ -2307,6 +2293,7 @@ func _initial_collision_rects(
 			{
 				"id": str(object.get("id", "")),
 				"rect": blocker_rect,
+				"shoot_through": object.get("shoot_through", false),
 			}
 		)
 	return blockers
@@ -2381,6 +2368,8 @@ static func shooter_aim_preview(
 			SHOOTER_PROJECTILE_RADIUS,
 		]
 		for blocker: Dictionary in blockers:
+			if blocker.get("shoot_through", false):
+				continue
 			var rect: Rect2 = blocker.get("rect", Rect2())
 			for lateral_offset: float in lateral_offsets:
 				var ray_offset := (
@@ -2505,12 +2494,7 @@ func _draw_drag_preview(view_rect: Rect2) -> void:
 				COLOR_GHOST.a
 			)
 		else:
-			_draw_solid(
-				_drag_preview_payload,
-				view_rect,
-				COLOR_GHOST.a,
-				false
-			)
+			_draw_solid(_drag_preview_payload, view_rect, COLOR_GHOST.a)
 	elif (
 		_drag_kind == TOOL_SELECT
 		and _drag_moved
@@ -2664,12 +2648,11 @@ func _draw_drag_preview(view_rect: Rect2) -> void:
 				COLOR_GHOST.a
 			)
 		else:
-			var dragged_object := _find_object(_drag_object_id)
 			_draw_solid(
 				_drag_preview_payload,
 				view_rect,
 				COLOR_GHOST.a,
-				bool(dragged_object.get("one_way", false))
+				_find_object(_drag_object_id)
 			)
 
 	if logical_rect.size != Vector2.ZERO:
