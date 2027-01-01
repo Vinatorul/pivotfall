@@ -31,6 +31,7 @@ const EXPECTED_LEVEL_IDS: Array[String] = [
 	"arena_08_data",
 	"sniper_party",
 	"tower_assault",
+	"smb_v1",
 ]
 
 var failures: Array[String] = []
@@ -140,6 +141,7 @@ func _test_manifest_prerequisites(ids: Array[String]) -> void:
 		["arena_16_data", "arena_08_data"],
 		["arena_08_data", "sniper_party"],
 		["sniper_party", "tower_assault"],
+		["tower_assault", "smb_v1"],
 	]:
 		_expect(
 			ids.has(pair[0]) and ids.has(pair[1]) and ids.find(pair[0]) < ids.find(pair[1]),
@@ -496,70 +498,70 @@ func _test_runner_lifecycle(campaign_result: Dictionary) -> void:
 	_expect_selector_id("arena_02_data")
 
 	_expect(
-		runner.open_level_by_id("sniper_party"),
-		"Runner rejected a direct open of Arena 15."
+		runner.open_level_by_id("tower_assault"),
+		"Runner rejected a direct open of Arena 16."
 	)
 	var opened_penultimate := await _wait_for_runtime(
 		runner,
-		"sniper_party"
+		"tower_assault"
 	)
 	_expect(
 		opened_penultimate
 		and runner.get_instance_id() == controller_id,
-		"Direct Arena 15 open replaced or lost the campaign controller."
+		"Direct Arena 16 open replaced or lost the campaign controller."
 	)
 	if not opened_penultimate:
 		return
 	_expect_runtime(
 		runner,
-		"sniper_party",
-		"Direct open did not leave exactly one Arena 15 runtime."
+		"tower_assault",
+		"Direct open did not leave exactly one Arena 16 runtime."
 	)
-	_expect_intro(
-		runner,
-		"ARENA 15 / СНАЙПЕРЫ",
-		"АРЕНА 15 / %d" % EXPECTED_LEVEL_IDS.size(),
-		"15/%d" % EXPECTED_LEVEL_IDS.size(),
-		"Direct Arena 15 intro is incomplete."
-	)
-	if not await _wait_for_intro_end(runner):
-		_expect(false, "Direct Arena 15 intro did not finish.")
-		return
-	_expect_selector_id("sniper_party")
-	_expect(
-		runner.current_runtime.clear_message
-		== advance_message,
-		"Penultimate Arena 15 did not use its campaign advance message."
-	)
-	runner.current_runtime.clear_restart_delay = 0.01
-	_clear_runtime_enemies(runner.current_runtime)
-	var advanced_to_final := await _wait_for_runtime(
-		runner,
-		"tower_assault"
-	)
-	_expect(
-		advanced_to_final
-		and runner.get_instance_id() == controller_id,
-		"Arena 15 did not advance to final Arena 16."
-	)
-	if not advanced_to_final:
-		return
 	_expect_intro(
 		runner,
 		"ARENA 16 / ШТУРМ",
 		"АРЕНА 16 / %d" % EXPECTED_LEVEL_IDS.size(),
 		"16/%d" % EXPECTED_LEVEL_IDS.size(),
-		"Final Arena 16 intro is incomplete."
+		"Direct Arena 16 intro is incomplete."
 	)
 	if not await _wait_for_intro_end(runner):
-		_expect(false, "Final Arena 16 intro did not finish.")
+		_expect(false, "Direct Arena 16 intro did not finish.")
 		return
 	_expect_selector_id("tower_assault")
 	_expect(
 		runner.current_runtime.clear_message
+		== advance_message,
+		"Penultimate Arena 16 did not use its campaign advance message."
+	)
+	runner.current_runtime.clear_restart_delay = 0.01
+	_clear_runtime_enemies(runner.current_runtime)
+	var advanced_to_final := await _wait_for_runtime(
+		runner,
+		"smb_v1"
+	)
+	_expect(
+		advanced_to_final
+		and runner.get_instance_id() == controller_id,
+		"Arena 16 did not advance to final Arena 17."
+	)
+	if not advanced_to_final:
+		return
+	_expect_intro(
+		runner,
+		"ARENA 17 / СТЕЙК С ОВОЩАМИ",
+		"АРЕНА 17 / %d" % EXPECTED_LEVEL_IDS.size(),
+		"17/%d" % EXPECTED_LEVEL_IDS.size(),
+		"Final Arena 17 intro is incomplete."
+	)
+	if not await _wait_for_intro_end(runner):
+		_expect(false, "Final Arena 17 intro did not finish.")
+		return
+	_expect_selector_id("smb_v1")
+	_expect(
+		runner.current_runtime.clear_message
 		== CampaignRunner.COMPLETION_CLEAR_MESSAGE
 		and runner.current_runtime.clear_message != advance_message,
-		"Final Arena 16 did not receive its completion message."
+		"Final Arena 17 did not receive its completion message."
 	)
 
 	runner.campaign_data["final_behavior"] = "restart_final_level"
@@ -568,7 +570,7 @@ func _test_runner_lifecycle(campaign_result: Dictionary) -> void:
 	_clear_runtime_enemies(runner.current_runtime)
 	var legacy_final_restarted := await _wait_for_runtime(
 		runner,
-		"tower_assault",
+		"smb_v1",
 		legacy_final_id
 	)
 	_expect(
@@ -593,7 +595,7 @@ func _test_runner_lifecycle(campaign_result: Dictionary) -> void:
 	await _press_physical_key(KEY_R)
 	var clear_race_restarted := await _wait_for_runtime(
 		runner,
-		"tower_assault",
+		"smb_v1",
 		clear_race_runtime_id
 	)
 	_expect(
@@ -645,7 +647,7 @@ func _test_runner_lifecycle(campaign_result: Dictionary) -> void:
 		and not runner.completion_main_menu_button.disabled,
 		"Campaign completion presentation is incomplete."
 	)
-	_expect_selector_id("tower_assault")
+	_expect_selector_id("smb_v1")
 	await _wait_frames(10)
 	_expect(
 		runner.is_campaign_complete()

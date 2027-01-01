@@ -382,6 +382,8 @@ func _begin_rect_placement(
 	_drag_start_logical = _snap_logical_point(logical_position, false)
 	_drag_current_logical = _drag_start_logical
 	_drag_preview_payload = _default_rect(_drag_start_logical, _tool)
+	if _tool == TOOL_SPIKE_TRAP:
+		_drag_preview_payload = _snap_spikes(_drag_preview_payload, logical_position)
 	queue_redraw()
 
 
@@ -422,12 +424,16 @@ func _update_drag(local_position: Vector2) -> void:
 	_drag_current_logical = _local_to_logical(clamped_local, true)
 	_drag_moved = (_drag_moved or local_position.distance_to(_drag_press_local) >= DRAG_THRESHOLD)
 
-	if _is_rect_type(_drag_kind):
-		_drag_preview_payload = _rect_from_drag(
-			_drag_start_logical, _snap_logical_point(_drag_current_logical, true)
-		)
+	if _is_rect_type(_drag_kind) and _drag_moved:
+		var current := _snap_logical_point(_drag_current_logical, true)
+		_drag_preview_payload = _rect_from_drag(_drag_start_logical, current)
+		if _drag_kind == TOOL_SPIKE_TRAP:
+			var start := _local_to_logical(_drag_press_local, true)
+			_drag_preview_payload = _snap_spikes(_drag_preview_payload, start)
 	elif _drag_kind == TOOL_SELECT and _drag_moved:
 		_drag_preview_payload = _moved_payload()
+		if _drag_object_type == TOOL_SPIKE_TRAP:
+			_drag_preview_payload = _snap_spikes(_drag_preview_payload, _drag_current_logical)
 
 	queue_redraw()
 
@@ -436,22 +442,9 @@ func _finish_primary_action(local_position: Vector2) -> void:
 	_update_drag(local_position)
 
 	if _is_rect_type(_drag_kind):
-		var payload: Variant = _drag_preview_payload
-		if not _drag_moved:
-			payload = _default_rect(
-				_drag_start_logical,
-				_drag_kind
-			)
-		placement_requested.emit(_drag_kind, payload)
-	elif (
-		_drag_kind == TOOL_SELECT
-		and _drag_moved
-		and not _drag_object_id.is_empty()
-	):
-		move_requested.emit(
-			_drag_object_id,
-			_duplicate_payload(_drag_preview_payload)
-		)
+		placement_requested.emit(_drag_kind, _drag_preview_payload)
+	elif _drag_kind == TOOL_SELECT and _drag_moved and not _drag_object_id.is_empty():
+		move_requested.emit(_drag_object_id, _duplicate_payload(_drag_preview_payload))
 
 	_cancel_drag()
 	queue_redraw()
@@ -840,18 +833,26 @@ func _draw_vertical_platform(
 	_draw_vertical_stop(upper, view_rect, alpha)
 	_draw_vertical_stop(lower, view_rect, alpha)
 	if show_preview:
-		_draw_platform_body(
-			lower,
-			view_rect,
-			alpha,
-			COLOR_VERTICAL_TARGET_FILL,
-			COLOR_VERTICAL_TARGET,
-			COLOR_VERTICAL_TARGET
-		)
+		var target := COLOR_VERTICAL_TARGET
+		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
+		_draw_lower_spikes(upper, view_rect, alpha)
 		_draw_vertical_direction_arrow(position, lower.get_center(), view_rect, alpha)
 	_draw_vertical_platform_body(upper, view_rect, alpha)
 	if show_preview:
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
+
+
+func _draw_lower_spikes(upper: Rect2, view_rect: Rect2, alpha: float) -> void:
+	for object: Variant in _objects():
+		if not object is Dictionary or object.get("type") != TOOL_SPIKE_TRAP:
+			continue
+		if _payload_for_object(object) == null:
+			continue
+		if not LEVEL_OBJECT_CATALOG.spikes_on_lift(LEVEL_OBJECT_CATALOG.object_rect(object), upper):
+			continue
+		var values: Array = object["rect"].duplicate()
+		values[1] += int(VERTICAL_PLATFORM_TRAVEL_OFFSET.y)
+		_draw_spike_trap(values, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA)
 
 
 func _draw_lift_corridor(corridor: Rect2, view_rect: Rect2, alpha: float) -> void:
@@ -1739,6 +1740,42 @@ func _rect_from_drag(start: Vector2, current: Vector2) -> Array:
 	var dimensions := (current - start).abs().max(grid).min(LOGICAL_SIZE)
 	var origin := start.min(current).clamp(Vector2.ZERO, LOGICAL_SIZE - dimensions)
 	return [roundi(origin.x), roundi(origin.y), roundi(dimensions.x), roundi(dimensions.y)]
+
+
+func _spike_surface_at(point: Vector2) -> Rect2:
+	for object: Variant in _objects():
+		if not object is Dictionary:
+			continue
+		if (
+			object.get("type")
+			not in [TOOL_SOLID_RECT, TOOL_TOGGLE_PLATFORM, TOOL_VERTICAL_PLATFORM]
+		):
+			continue
+		if _payload_for_object(object) == null:
+			continue
+		var surface := LEVEL_OBJECT_CATALOG.object_rect(object)
+		if surface.grow_side(SIDE_TOP, DEFAULT_SPIKE_TRAP_SIZE.y).has_point(point):
+			return surface
+	return Rect2()
+
+
+func _snap_spikes(rect: Array, point: Vector2) -> Array:
+	var drawing := _drag_kind == TOOL_SPIKE_TRAP and _drag_moved
+	if drawing:
+		point.x = clampf(point.x, rect[0], rect[0] + rect[2] - 1)
+	var surface := _spike_surface_at(point)
+	var left := ceili(surface.position.x)
+	var right := floori(surface.end.x)
+	if right <= left:
+		return rect
+	var width := mini(rect[2], right - left)
+	if _drag_kind == TOOL_SELECT and width != rect[2]:
+		return rect
+	var x := clampi(rect[0], left, right - width)
+	if drawing:
+		x = clampi(rect[0], left, right - 1)
+		width = clampi(rect[0] + rect[2] - x, 1, right - x)
+	return [x, floori(surface.position.y) - rect[3], width, rect[3]]
 
 
 func _default_rect(start: Vector2, object_type: String) -> Array:

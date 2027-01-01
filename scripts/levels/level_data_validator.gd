@@ -758,6 +758,9 @@ static func _validate_spike_trap_placements(
 			var other: Dictionary = objects[other_index]
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP and other_index <= spike_index:
 				continue
+			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+				if OBJECT_CATALOG.spikes_on_lift(spike_rect, OBJECT_CATALOG.object_rect(other)):
+					continue
 			if spike_rect.intersects(_mechanism_collision_rect(other, height)):
 				errors.append(
 					"Spike trap '%s' overlaps %s '%s'." % [spike["id"], other["type"], other["id"]]

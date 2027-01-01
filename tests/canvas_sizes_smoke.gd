@@ -36,6 +36,7 @@ func _run() -> void:
 	await _test_drag_rects()
 	await _test_point_bounds()
 	await _test_lift_preview()
+	await _test_spike_snap()
 	await _test_catapult_preview()
 	_test_actor_preview()
 	canvas.free()
@@ -94,6 +95,26 @@ func _test_lift_preview() -> void:
 	await process_frame
 	canvas._finish_primary_action(canvas.size)
 	_expect(move == [870, 385], "Lift drag clipped its lower stop.")
+
+
+func _test_spike_snap() -> void:
+	canvas.set_document({"objects": [LIFT]})
+	canvas.set_tool("spike_trap")
+	var start := Vector2(280, 300)
+	canvas._begin_primary_action(start)
+	canvas._finish_primary_action(start)
+	_expect(placement == [243, 261, 114, 20], "Spikes overhang the half-pixel edges of the lift.")
+	canvas._begin_primary_action(start)
+	canvas._finish_primary_action(Vector2(340, 340))
+	_expect(placement == [280, 241, 60, 40], "Snapping changed the drawn spike height.")
+	var spikes := {"id": "spikes", "type": "spike_trap", "rect": placement}
+	var rect := LevelObjectCatalog.object_rect(spikes)
+	var deck := LevelObjectCatalog.object_rect(LIFT)
+	_expect(LevelObjectCatalog.spikes_on_lift(rect, deck), "Snapped spikes missed the lift.")
+	canvas.set_document({"objects": [LIFT, spikes]})
+	canvas.set_tool("select")
+	canvas.set_selected_id("lift")
+	await process_frame
 
 
 func _test_catapult_preview() -> void:

@@ -249,6 +249,14 @@ static func actor_half_extents(type_id: String) -> Vector2i:
 	return _ACTOR_HALF_EXTENTS.get(type_id, Vector2i.ZERO)
 
 
+static func spikes_on_lift(spikes: Rect2, deck: Rect2) -> bool:
+	return (
+		spikes.end.y == floorf(deck.position.y)
+		and spikes.position.x >= deck.position.x
+		and spikes.end.x <= deck.end.x
+	)
+
+
 static func _actor_types() -> Array[String]:
 	var result: Array[String] = []
 	for type_id: String in _ACTOR_HALF_EXTENTS:
