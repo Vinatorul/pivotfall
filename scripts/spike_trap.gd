@@ -25,6 +25,15 @@ func configure(rect: Rect2) -> void:
 
 func _ready() -> void:
 	_apply_geometry()
+	var support := get_parent() as TogglePlatform
+	if is_instance_valid(support):
+		_set_active(support.starts_active)
+		support.toggled.connect(_set_active)
+
+
+func _set_active(active: bool) -> void:
+	visible = active
+	monitoring = active
 
 
 func _apply_geometry() -> void:

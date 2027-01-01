@@ -3,11 +3,14 @@ extends CharacterBody2D
 
 const PATROL_VISUAL_HALF_HEIGHT := 21.0
 const PATROL_VISUAL_HALF_WIDTH := 15.0
+const KNOCKBACK_LOCK_TIME := 0.28
+const KNOCKBACK_DRAG := 420.0
+const MAXIMUM_FALL_SPEED := 900.0
 
 @export var patrol_speed := 85.0
-@export var knockback_lock_time := 0.28
-@export var knockback_drag := 420.0
-@export var maximum_fall_speed := 900.0
+@export var knockback_lock_time := KNOCKBACK_LOCK_TIME
+@export var knockback_drag := KNOCKBACK_DRAG
+@export var maximum_fall_speed := MAXIMUM_FALL_SPEED
 
 @export_category("Impact feedback")
 @export_range(0.01, 0.5, 0.01) var hit_flash_duration := 0.12

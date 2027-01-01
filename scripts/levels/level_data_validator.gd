@@ -403,19 +403,16 @@ static func _read_point(
 	var keys := POINT_KEYS.duplicate()
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_PATROL_ENEMY, OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
-			keys.append("direction")
-			data["direction"] = _read_direction(
-				object.get("direction", DEFAULT_PATROL_DIRECTION), path + ".direction", errors
-			)
-			if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
-				keys.append("speed")
-				var speed: Variant = object.get("speed", DEFAULT_PATROL_SPEED)
-				data["speed"] = _read_finite_number(
-					speed, path + ".speed", errors, 0.0, MAX_PATROL_SPEED
-				)
+			_read_patrol_settings(object, data, keys, path, errors)
 		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			keys.append("travel_direction")
-			_read_lift_direction(object, data, path, errors)
+			keys.append_array(["travel_direction", "travel_distance"])
+			_read_lift_travel(object, data, path, errors)
+		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
+			keys.append("landing_y")
+			if object.has("landing_y"):
+				data["landing_y"] = _read_integer(
+					object["landing_y"], path + ".landing_y", errors, 0, CANVAS_HEIGHT
+				)
 		OBJECT_CATALOG.TYPE_HINGE:
 			keys.append_array(["target_id", "target_ids"])
 			data.merge(_read_link_fields(object, path, errors))
@@ -428,7 +425,20 @@ static func _read_point(
 	_read_point_geometry(object, data, path, canvas_size, errors)
 
 
-static func _read_lift_direction(
+static func _read_patrol_settings(
+	object: Dictionary, data: Dictionary, keys: Array, path: String, errors: Array[String]
+) -> void:
+	keys.append("direction")
+	data["direction"] = _read_direction(
+		object.get("direction", DEFAULT_PATROL_DIRECTION), path + ".direction", errors
+	)
+	if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
+		keys.append("speed")
+		var speed: Variant = object.get("speed", DEFAULT_PATROL_SPEED)
+		data["speed"] = _read_finite_number(speed, path + ".speed", errors, 0.0, MAX_PATROL_SPEED)
+
+
+static func _read_lift_travel(
 	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
 ) -> void:
 	var direction: Variant = object.get("travel_direction", "down")
@@ -436,6 +446,12 @@ static func _read_lift_direction(
 		errors.append("%s.travel_direction must be down, left or right." % path)
 	elif direction != "down":
 		data["travel_direction"] = direction
+	if object.has("travel_distance"):
+		var distance: Variant = _read_integer(
+			object["travel_distance"], path + ".travel_distance", errors, 1, CANVAS_WIDTH
+		)
+		if distance != null and distance != OBJECT_CATALOG.LIFT_TRAVEL:
+			data["travel_distance"] = distance
 
 
 static func _read_point_geometry(
@@ -750,11 +766,13 @@ static func _collect_vertical_platform_warnings(
 			var other: Dictionary = objects[other_index]
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
 				continue
-			var other_rect := _mechanism_collision_rect(other, headroom)
+			var other_rect := _mechanism_collision_rect(other)
+			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+				other_rect = _lift_clearance(other, headroom)
 			if not other_rect.has_area() or not clearance.intersects(other_rect):
 				continue
 			var spikes: bool = other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP
-			if spikes and OBJECT_CATALOG.spikes_on_lift(other_rect, deck):
+			if spikes and OBJECT_CATALOG.spikes_on_surface(other_rect, deck):
 				continue
 			var message := "Lift '%s' clearance corridor overlaps %s '%s'."
 			message += " Passengers may hit the spikes." if spikes else " Passengers may get stuck."
@@ -764,7 +782,6 @@ static func _collect_vertical_platform_warnings(
 static func _validate_spike_trap_placements(
 	objects: Array[Dictionary], errors: Array[String]
 ) -> void:
-	var height := OBJECT_CATALOG.passenger_height(objects)
 	for spike_index in objects.size():
 		var spike: Dictionary = objects[spike_index]
 		if spike["type"] != OBJECT_CATALOG.TYPE_SPIKE_TRAP:
@@ -774,13 +791,12 @@ static func _validate_spike_trap_placements(
 			var other: Dictionary = objects[other_index]
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP and other_index <= spike_index:
 				continue
+			var bounds := _mechanism_collision_rect(other)
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-				var deck := OBJECT_CATALOG.object_rect(other)
-				if spike_rect.end.y < floorf(deck.position.y):
+				if OBJECT_CATALOG.spikes_on_surface(spike_rect, bounds):
 					continue
-				if OBJECT_CATALOG.spikes_on_lift(spike_rect, deck):
-					continue
-			if spike_rect.intersects(_mechanism_collision_rect(other, height)):
+				bounds = bounds.grow_side(SIDE_TOP, 1.0)
+			if spike_rect.intersects(bounds):
 				errors.append(
 					"Spike trap '%s' overlaps %s '%s'." % [spike["id"], other["type"], other["id"]]
 				)
@@ -924,29 +940,23 @@ static func _validate_target_claims(
 static func _initial_obstacles(objects: Array[Dictionary]) -> Array[Dictionary]:
 	var obstacles: Array[Dictionary] = []
 	for object: Dictionary in objects:
-		if _is_support(object) or object["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-			var kind: String = object["type"]
-			if kind == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-				kind = "spike trap"
-			(
-				obstacles
-				. append(
-					{
-						"name": "%s '%s'" % [kind, object["id"]],
-						"bounds": OBJECT_CATALOG.object_rect(object),
-					}
-				)
+		var kind: String = object["type"]
+		if kind == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
+			var support := OBJECT_CATALOG.spike_support(OBJECT_CATALOG.object_rect(object), objects)
+			if not support.get("starts_active", true):
+				continue
+			kind = "spike trap"
+		elif not _is_support(object):
+			continue
+		(
+			obstacles
+			. append(
+				{
+					"name": "%s '%s'" % [kind, object["id"]],
+					"bounds": OBJECT_CATALOG.object_rect(object),
+				}
 			)
-		if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			(
-				obstacles
-				. append(
-					{
-						"name": "lift '%s' future sweep" % object["id"],
-						"bounds": _vertical_platform_future_sweep_rect(object),
-					}
-				)
-			)
+		)
 	return obstacles
 
 
@@ -1058,27 +1068,16 @@ static func _collect_warnings(
 	return warnings
 
 
-static func _vertical_platform_future_sweep_rect(object: Dictionary) -> Rect2:
-	var rect := OBJECT_CATALOG.object_rect(object)
-	var offset := OBJECT_CATALOG.lift_offset(object)
-	if offset.x == 0:
-		rect.position.y = rect.end.y
-		rect.size.y = offset.y
-	else:
-		rect.position.x = rect.end.x if offset.x > 0 else rect.position.x + offset.x
-		rect.size.x = absf(offset.x)
-	return rect
-
-
 static func _lift_clearance(object: Dictionary, height: float) -> Rect2:
 	var corridor := OBJECT_CATALOG.lift_corridor(OBJECT_CATALOG.object_rect(object), object)
 	return corridor.grow_side(SIDE_TOP, height)
 
 
-static func _mechanism_collision_rect(object: Dictionary, height: float) -> Rect2:
-	if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-		return _lift_clearance(object, height)
-	if object.has("rect") or object["type"] == OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
+static func _mechanism_collision_rect(object: Dictionary) -> Rect2:
+	if (
+		object.has("rect")
+		or OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.SUPPORT)
+	):
 		return OBJECT_CATALOG.object_rect(object)
 	return Rect2()
 

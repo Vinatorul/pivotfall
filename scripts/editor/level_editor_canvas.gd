@@ -4,6 +4,7 @@ extends Control
 signal selection_requested(object_id: String)
 signal placement_requested(object_type: String, payload: Variant)
 signal move_requested(object_id: String, payload: Variant)
+signal edit_requested(object_id: String, changes: Dictionary)
 signal nudge_requested(direction: Vector2i, fine: bool)
 signal link_target_requested(target_id: String)
 signal link_cancel_requested
@@ -12,6 +13,9 @@ const LEVEL_OBJECT_CATALOG := preload(
 	"res://scripts/levels/level_object_catalog.gd"
 )
 
+const HANDLES := preload("res://scripts/editor/platform_handles.gd")
+const TRAJECTORY := preload("res://scripts/editor/catapult_trajectory.gd")
+const HANDLE_RADIUS := 6.0
 const LOGICAL_SIZE := Vector2(960.0, 540.0)
 const DEFAULT_GRID_SIZE := 20
 const DEFAULT_SOLID_SIZE := Vector2i(120, 20)
@@ -28,7 +32,7 @@ const TOP_EDGE_HEIGHT := 6.0
 const SHOOTER_PROJECTILE_RADIUS := 5.0
 const CATAPULT_PREVIEW_GRAVITY := RotatingPlatform.CATAPULT_PREVIEW_GRAVITY
 const CATAPULT_PREVIEW_ENEMY_DRAG := RotatingPlatform.CATAPULT_PREVIEW_ENEMY_DRAG
-const CATAPULT_PREVIEW_PLAYER_DRAG := 520.0
+const CATAPULT_PREVIEW_PLAYER_DRAG := Player.KNOCKBACK_DRAG
 const CATAPULT_PREVIEW_DURATION := RotatingPlatform.CATAPULT_PREVIEW_DURATION
 const VERTICAL_PLATFORM_TRACK_WIDTH := 4.0
 const VERTICAL_PLATFORM_PASSENGER_MAX_GAP := 64.0
@@ -149,10 +153,12 @@ const COLOR_CANVAS_BORDER := Color(0.439, 0.502, 0.616, 0.9)
 var _document: Dictionary = {}
 var _selected_id := ""
 var _tool := TOOL_SELECT
+var _tool_properties := {}
 var _link_source_id := ""
 var _link_cursor_logical := Vector2.ZERO
 var _link_hover_id := ""
 
+var _drag_handle := {}
 var _drag_active := false
 var _drag_moved := false
 var _drag_kind := ""
@@ -171,6 +177,7 @@ func is_drag_active() -> bool:
 
 func cancel_drag() -> void:
 	_cancel_drag()
+	queue_redraw()
 
 
 func _ready() -> void:
@@ -198,20 +205,16 @@ func set_selected_id(object_id: String) -> void:
 	queue_redraw()
 
 
-func set_tool(tool: String) -> void:
-	if (
-		tool != TOOL_SELECT
-		and not LEVEL_OBJECT_CATALOG.is_supported_type(tool)
-	):
+func set_tool(tool: String, properties: Dictionary = {}) -> void:
+	if tool != TOOL_SELECT and not LEVEL_OBJECT_CATALOG.is_supported_type(tool):
 		push_warning("Unsupported level editor canvas tool: %s." % tool)
 		return
 
 	_tool = tool
+	_tool_properties = properties
 	_cancel_drag()
 	mouse_default_cursor_shape = (
-		Control.CURSOR_ARROW
-		if _tool == TOOL_SELECT
-		else Control.CURSOR_CROSS
+		Control.CURSOR_ARROW if _tool == TOOL_SELECT else Control.CURSOR_CROSS
 	)
 	queue_redraw()
 
@@ -347,9 +350,11 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion and _drag_active:
-		var motion_event := event as InputEventMouseMotion
-		_update_drag(motion_event.position)
+		_update_drag(event.position)
 		accept_event()
+	elif event is InputEventMouseMotion and _tool == TOOL_SELECT:
+		var handle := _handle_at(event.position)
+		mouse_default_cursor_shape = _handle_cursor(handle)
 
 
 func _begin_primary_action(local_position: Vector2) -> void:
@@ -361,6 +366,11 @@ func _begin_primary_action(local_position: Vector2) -> void:
 		_place_point_tool(logical_position)
 		return
 	if _tool != TOOL_SELECT:
+		return
+	_drag_handle = _handle_at(local_position)
+	if not _drag_handle.is_empty():
+		_begin_move_drag(_find_object(_selected_id), local_position, logical_position)
+		mouse_default_cursor_shape = _handle_cursor(_drag_handle)
 		return
 	var hit_object := _hit_test(logical_position)
 	if hit_object.is_empty():
@@ -427,6 +437,8 @@ func _update_drag(local_position: Vector2) -> void:
 		if _drag_kind == TOOL_SPIKE_TRAP:
 			var start := _local_to_logical(_drag_press_local, true)
 			_drag_preview_payload = _snap_spikes(_drag_preview_payload, start)
+	elif not _drag_handle.is_empty() and _drag_moved:
+		_drag_preview_payload = _handle_changes()
 	elif _drag_kind == TOOL_SELECT and _drag_moved:
 		_drag_preview_payload = _moved_payload()
 		if _drag_object_type == TOOL_SPIKE_TRAP:
@@ -441,13 +453,17 @@ func _finish_primary_action(local_position: Vector2) -> void:
 	if _is_rect_type(_drag_kind):
 		placement_requested.emit(_drag_kind, _drag_preview_payload)
 	elif _drag_kind == TOOL_SELECT and _drag_moved and not _drag_object_id.is_empty():
-		move_requested.emit(_drag_object_id, _duplicate_payload(_drag_preview_payload))
+		if _drag_handle.is_empty():
+			move_requested.emit(_drag_object_id, _duplicate_payload(_drag_preview_payload))
+		elif not _drag_preview_payload.is_empty():
+			edit_requested.emit(_drag_object_id, _drag_preview_payload)
 
 	_cancel_drag()
 	queue_redraw()
 
 
 func _cancel_drag() -> void:
+	_drag_handle = {}
 	_drag_active = false
 	_drag_moved = false
 	_drag_kind = ""
@@ -461,11 +477,7 @@ func _cancel_drag() -> void:
 	mouse_default_cursor_shape = (
 		Control.CURSOR_POINTING_HAND
 		if not _link_source_id.is_empty()
-		else (
-			Control.CURSOR_ARROW
-			if _tool == TOOL_SELECT
-			else Control.CURSOR_CROSS
-		)
+		else (Control.CURSOR_ARROW if _tool == TOOL_SELECT else Control.CURSOR_CROSS)
 	)
 
 
@@ -727,7 +739,12 @@ func _draw_rect_object(object: Dictionary, view_rect: Rect2, alpha: float) -> vo
 		TOOL_SOLID_RECT:
 			_draw_solid(rect, view_rect, alpha, object)
 		TOOL_SPIKE_TRAP:
-			_draw_spike_trap(rect, view_rect, alpha)
+			var bounds := _rect_from_payload(rect)
+			var support := LEVEL_OBJECT_CATALOG.spike_support(bounds, _objects())
+			var below := LEVEL_OBJECT_CATALOG.spikes_below(bounds, support)
+			if not support.get("starts_active", true):
+				alpha *= 0.35
+			_draw_spike_trap(rect, view_rect, alpha, below)
 		TOOL_PRESSURE_PLATE:
 			_draw_pressure_plate(
 				rect, bool(object.get("active_while_pressed", true)), view_rect, alpha
@@ -760,21 +777,23 @@ func _draw_solid(
 	draw_rect(_logical_rect_to_local(logical_edge, view_rect), _with_alpha(edge_color, alpha))
 
 
-func _draw_spike_trap(rect_values: Array, view_rect: Rect2, alpha: float) -> void:
+func _draw_spike_trap(rect_values: Array, view_rect: Rect2, alpha: float, below: bool) -> void:
 	var rect := _rect_from_payload(rect_values)
+	var base_y := rect.position.y if below else rect.end.y
+	var tip_y := rect.end.y if below else rect.position.y
 	draw_rect(_logical_rect_to_local(rect, view_rect), _with_alpha(COLOR_SPIKE_TRAP_ZONE, alpha))
 	var tooth_count := maxi(roundi(rect.size.x / SPIKE_TRAP_TOOTH_WIDTH), 1)
 	var tooth_width := rect.size.x / float(tooth_count)
-	var points := PackedVector2Array([Vector2(rect.position.x, rect.end.y)])
+	var points := PackedVector2Array([Vector2(rect.position.x, base_y)])
 	for index in tooth_count:
 		var left := rect.position.x + float(index) * tooth_width
-		points.append(Vector2(left + tooth_width * 0.5, rect.position.y))
-		points.append(Vector2(left + tooth_width, rect.end.y))
+		points.append(Vector2(left + tooth_width * 0.5, tip_y))
+		points.append(Vector2(left + tooth_width, base_y))
 	draw_colored_polygon(
 		_logical_points_to_local(points, view_rect), _with_alpha(COLOR_SPIKE_TRAP, alpha)
 	)
 	var height := minf(SPIKE_TRAP_BASE_HEIGHT, rect.size.y)
-	var base := Rect2(rect.position.x, rect.end.y - height, rect.size.x, height)
+	var base := Rect2(rect.position.x, base_y if below else base_y - height, rect.size.x, height)
 	draw_rect(_logical_rect_to_local(base, view_rect), _with_alpha(COLOR_SPIKE_TRAP_BASE, alpha))
 
 
@@ -828,29 +847,37 @@ func _draw_vertical_platform(
 	if show_preview:
 		var target := COLOR_VERTICAL_TARGET
 		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
-		_draw_lift_spikes(object, upper, view_rect, alpha)
+		_draw_attached_spikes(object, upper, view_rect, alpha)
 	_draw_vertical_platform_body(upper, view_rect, alpha)
 	if show_preview:
 		_draw_lift_direction_arrow(position, lower.get_center(), view_rect, alpha)
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
 
 
-func _draw_lift_spikes(lift: Dictionary, upper: Rect2, view_rect: Rect2, alpha: float) -> void:
-	var source := LEVEL_OBJECT_CATALOG.object_rect(_find_object(lift["id"]))
-	var offset := LEVEL_OBJECT_CATALOG.lift_offset(lift)
+func _draw_attached_spikes(
+	support: Dictionary, bounds: Rect2, view_rect: Rect2, alpha: float
+) -> void:
+	var previous := _find_object(support["id"])
+	var source := LEVEL_OBJECT_CATALOG.object_rect(previous)
 	for object: Variant in _objects():
 		if not object is Dictionary or object.get("type") != TOOL_SPIKE_TRAP:
 			continue
 		if _payload_for_object(object) == null:
 			continue
-		var values := LEVEL_OBJECT_CATALOG.moved_lift_spikes(object, source, upper)
+		var values := LEVEL_OBJECT_CATALOG.moved_spikes(object, source, bounds)
 		if values.is_empty():
 			continue
-		if source != upper:
-			_draw_spike_trap(values, view_rect, alpha)
-		values[0] += int(offset.x)
-		values[1] += int(offset.y)
-		_draw_spike_trap(values, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA)
+		var rect := LEVEL_OBJECT_CATALOG.object_rect(object)
+		if LEVEL_OBJECT_CATALOG.spike_support(rect, _objects()) != previous:
+			continue
+		var below := LEVEL_OBJECT_CATALOG.spikes_below(rect, previous)
+		if source != bounds:
+			_draw_spike_trap(values, view_rect, alpha, below)
+		if support["type"] == TOOL_VERTICAL_PLATFORM:
+			var offset := LEVEL_OBJECT_CATALOG.lift_offset(support)
+			values[0] += int(offset.x)
+			values[1] += int(offset.y)
+			_draw_spike_trap(values, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA, below)
 
 
 func _draw_lift_corridor(corridor: Rect2, view_rect: Rect2, alpha: float) -> void:
@@ -905,11 +932,11 @@ func _draw_lift_direction_arrow(
 
 func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alpha: float) -> void:
 	var position := _object_anchor(object)
-	var passengers := _vertical_platform_passengers(position, object["id"])
+	var passengers := _vertical_platform_passengers(position, object["id"], object)
 	if passengers.is_empty():
 		return
 
-	var blockers := _vertical_platform_destination_blockers(position, object["id"])
+	var blockers := _vertical_platform_destination_blockers(position, object["id"], object)
 	var shift := LEVEL_OBJECT_CATALOG.lift_offset(object).x
 	var player := _player_spawn()
 	var player_position: Variant = _player_spawn_position()
@@ -934,9 +961,13 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 		_draw_actor(ghost, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA, aim, true)
 
 
-func _vertical_platform_passengers(position: Vector2, platform_id: String) -> Array[Dictionary]:
+func _vertical_platform_passengers(
+	position: Vector2, platform_id: String, lift: Dictionary = {}
+) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var upper := vertical_platform_upper_rect(position, _find_object(platform_id))
+	var upper := vertical_platform_upper_rect(
+		position, _find_object(platform_id) if lift.is_empty() else lift
+	)
 	var supports := _support_collision_rects()
 	for object: Variant in _objects():
 		if typeof(object) != TYPE_DICTIONARY or not _is_actor_type(str(object.get("type", ""))):
@@ -960,10 +991,12 @@ func _vertical_platform_passenger_destination(
 
 
 func _vertical_platform_destination_blockers(
-	position: Vector2, platform_id: String
+	position: Vector2, platform_id: String, lift: Dictionary = {}
 ) -> Array[Dictionary]:
 	var blockers := _support_collision_rects()
-	var lower := vertical_platform_lower_rect(position, _find_object(platform_id))
+	var lower := vertical_platform_lower_rect(
+		position, _find_object(platform_id) if lift.is_empty() else lift
+	)
 	for blocker: Dictionary in blockers:
 		if blocker["id"] == platform_id:
 			blocker["rect"] = lower
@@ -1090,32 +1123,16 @@ func _draw_catapult_preview(object: Dictionary, view_rect: Rect2, alpha: float) 
 		2.0,
 		true
 	)
-	for target: Dictionary in _catapult_targets(launch_area, view_rect, alpha):
-		_draw_catapult_trajectory(
-			catapult_trajectory_points(target["origin"], target["drag"], object), view_rect, alpha
-		)
-
-
-func _catapult_targets(launch_area: Rect2, view_rect: Rect2, alpha: float) -> Array[Dictionary]:
-	var targets: Array[Dictionary] = []
-	for object: Variant in _objects():
-		if typeof(object) != TYPE_DICTIONARY or not _is_actor_type(str(object.get("type", ""))):
-			continue
-		var bounds := _bounds_for_object(object)
-		if not bounds.intersects(launch_area):
-			continue
-		draw_rect(
-			_logical_rect_to_local(bounds, view_rect).grow(2.0),
-			_with_alpha(COLOR_CATAPULT_TARGET, alpha),
-			false,
-			2.0
-		)
-		var is_player: bool = object["type"] == TOOL_PLAYER_SPAWN
-		var drag := CATAPULT_PREVIEW_PLAYER_DRAG if is_player else CATAPULT_PREVIEW_ENEMY_DRAG
-		targets.append({"origin": _object_anchor(object), "drag": drag})
-	if targets.is_empty():
-		targets.append({"origin": launch_area.get_center(), "drag": CATAPULT_PREVIEW_ENEMY_DRAG})
-	return targets
+	for target in TRAJECTORY.targets(object, _objects()):
+		var bounds: Rect2 = target["bounds"]
+		if bounds.has_area():
+			draw_rect(
+				_logical_rect_to_local(bounds, view_rect).grow(2.0),
+				_with_alpha(COLOR_CATAPULT_TARGET, alpha),
+				false,
+				2.0
+			)
+		_draw_catapult_trajectory(target["points"], view_rect, alpha)
 
 
 func _draw_catapult_trajectory(
@@ -1169,17 +1186,11 @@ static func catapult_swing_polygon(
 	return points
 
 
-static func _launch_impulse(object: Dictionary) -> Vector2:
-	var behavior := LEVEL_OBJECT_CATALOG.behavior(object)
-	var impulse: Array = behavior["launch_impulse"]
-	return Vector2(absf(impulse[0]) * behavior["launch_direction"], impulse[1])
-
-
 static func catapult_guide_points(
 	position: Vector2, object: Dictionary = {"type": TOOL_CATAPULT_PLATFORM}
 ) -> PackedVector2Array:
 	var origin := catapult_launch_area_rect(position, object).get_center()
-	return RotatingPlatform.guide_points(origin, _launch_impulse(object))
+	return RotatingPlatform.guide_points(origin, TRAJECTORY.impulse(object))
 
 
 static func catapult_guide_arrow_polygon(guide_points: PackedVector2Array) -> PackedVector2Array:
@@ -1191,7 +1202,7 @@ static func catapult_trajectory_points(
 	horizontal_drag: float = CATAPULT_PREVIEW_ENEMY_DRAG,
 	object: Dictionary = {"type": TOOL_CATAPULT_PLATFORM}
 ) -> PackedVector2Array:
-	return RotatingPlatform.trajectory_points(origin, _launch_impulse(object), horizontal_drag)
+	return RotatingPlatform.trajectory_points(origin, TRAJECTORY.impulse(object), horizontal_drag)
 
 
 static func clamp_catapult_position(
@@ -1526,71 +1537,217 @@ static func _segment_rect_hit_t(
 
 
 func _draw_selection(view_rect: Rect2) -> void:
-	if _selected_id.is_empty():
+	if _selected_id.is_empty() or (_drag_kind == TOOL_SELECT and _drag_moved):
 		return
-
 	var object := _find_object(_selected_id)
-	if object.is_empty():
+	if _payload_for_object(object) == null:
 		return
-
-	var logical_rect := _bounds_for_object(object)
-	if logical_rect.size == Vector2.ZERO:
-		return
-
-	var local_rect := _logical_rect_to_local(logical_rect, view_rect)
+	var local_rect := _logical_rect_to_local(LEVEL_OBJECT_CATALOG.object_rect(object), view_rect)
 	draw_rect(local_rect.grow(2.0), COLOR_SELECTION, false, 2.0)
+	_draw_handles(object, view_rect)
 
-	var handle_size := Vector2(5.0, 5.0)
-	for corner: Vector2 in [
-		local_rect.position,
-		Vector2(local_rect.end.x, local_rect.position.y),
-		local_rect.end,
-		Vector2(local_rect.position.x, local_rect.end.y),
-	]:
-		draw_rect(
-			Rect2(corner - handle_size * 0.5, handle_size),
-			COLOR_SELECTION
-		)
+
+func _handles(object: Dictionary) -> Array[Dictionary]:
+	var handles: Array[Dictionary] = []
+	if _tool != TOOL_SELECT or not _link_source_id.is_empty():
+		return handles
+	if _payload_for_object(object) == null:
+		return handles
+	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
+	if object["type"] in [TOOL_SHOVE_ENEMY, TOOL_SHOOTER_ENEMY]:
+		return _enemy_handles(object, bounds.get_center())
+	if object.has("rect") or object["type"] in [TOOL_VERTICAL_PLATFORM, TOOL_CATAPULT_PLATFORM]:
+		for side: Vector2 in HANDLES.SIDES:
+			var point := bounds.get_center() + side * bounds.size * 0.5
+			handles.append({"point": point, "side": side})
+	if object["type"] == TOOL_VERTICAL_PLATFORM:
+		var stop := bounds.get_center() + LEVEL_OBJECT_CATALOG.lift_offset(object)
+		handles.append({"point": stop})
+	elif object["type"] == TOOL_CATAPULT_PLATFORM:
+		for target in TRAJECTORY.targets(object, _objects()):
+			var point: Vector2 = target["point"]
+			handles.append({"point": _visible_handle(point), "target": target})
+	return handles
+
+
+func _visible_handle(point: Vector2) -> Vector2:
+	var margin := Vector2.ONE * HANDLE_RADIUS
+	return point.clamp(margin, LOGICAL_SIZE - margin)
+
+
+func _enemy_handles(object: Dictionary, center: Vector2) -> Array[Dictionary]:
+	var handles: Array[Dictionary] = []
+	if object["type"] == TOOL_SHOVE_ENEMY:
+		var zone := shove_detection_rect(center, object)
+		for side in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			var point: Vector2 = center + side * zone.size * 0.5
+			var key := "detection_range" if side.x else "vertical_detection_tolerance"
+			handles.append({"point": _visible_handle(point), "setting": key})
+	else:
+		var target: Variant = _player_spawn_position()
+		var direction := center.direction_to(target) if target != null else Vector2.LEFT
+		var distance: float = LEVEL_OBJECT_CATALOG.behavior(object)["line_length"]
+		var point := _visible_handle(center + direction * distance)
+		handles.append({"point": point, "setting": "line_length"})
+	return handles
+
+
+func _handle_at(local_position: Vector2) -> Dictionary:
+	if _selected_id.is_empty():
+		return {}
+	var object := _find_object(_selected_id)
+	var view := _canvas_view_rect()
+	if _payload_for_object(object) == null:
+		return {}
+	var bounds := _logical_rect_to_local(LEVEL_OBJECT_CATALOG.object_rect(object), view)
+	var inside := Rect2(bounds.position + bounds.size * 0.3, bounds.size * 0.4)
+	var closest := {}
+	var distance := HANDLE_RADIUS
+	for handle in _handles(object):
+		if handle.has("side") and inside.has_point(local_position):
+			continue
+		var point := _logical_point_to_local(handle["point"], view)
+		var gap := local_position.distance_to(point)
+		if gap <= distance:
+			distance = gap
+			closest = handle
+	return closest
+
+
+func _handle_cursor(handle: Dictionary) -> Control.CursorShape:
+	if handle.is_empty():
+		return Control.CURSOR_ARROW
+	return HANDLES.cursor(handle.get("side", Vector2.ZERO))
+
+
+func _draw_handles(object: Dictionary, view_rect: Rect2) -> void:
+	for handle in _handles(object):
+		var point := _logical_point_to_local(handle["point"], view_rect)
+		if handle.get("setting") == "line_length":
+			var origin := _logical_point_to_local(_object_anchor(object), view_rect)
+			draw_dashed_line(origin, point, COLOR_CATAPULT_TARGET, 1.0, 4.0)
+		if handle.has("side"):
+			var box := Rect2(point - Vector2.ONE * 3.5, Vector2.ONE * 7.0)
+			draw_rect(box.grow(1.0), COLOR_BACKGROUND)
+			draw_rect(box, COLOR_SELECTION)
+		else:
+			draw_circle(point, 7.0, COLOR_BACKGROUND, true, -1.0, true)
+			draw_circle(point, 5.5, COLOR_GHOST_OUTLINE, true, -1.0, true)
+			draw_circle(point, 2.0, COLOR_BACKGROUND)
+
+
+func _handle_changes() -> Dictionary:
+	var object := _find_object(_drag_object_id)
+	if _drag_handle.has("side"):
+		var delta := _snap_delta(_drag_current_logical - _drag_start_logical)
+		return HANDLES.resize(object, _drag_handle["side"], delta)
+	if _drag_handle.has("setting"):
+		var delta := (_drag_current_logical - _object_anchor(object)).abs()
+		match _drag_handle["setting"]:
+			"detection_range":
+				return {"detection_range": roundf(delta.x)}
+			"vertical_detection_tolerance":
+				return {"vertical_detection_tolerance": roundf(delta.y)}
+			"line_length":
+				return {"line_length": roundf(delta.length())}
+	if _drag_handle.has("target"):
+		return TRAJECTORY.aim(_drag_handle["target"], _landing_point(_drag_current_logical))
+	return HANDLES.travel(object, _snap_logical_point(_drag_current_logical, true))
+
+
+func _landing_point(point: Vector2) -> Vector2:
+	var best := point.round()
+	var distance := 10.0
+	for object: Dictionary in _objects():
+		if not LEVEL_OBJECT_CATALOG.is_in_category(
+			object["type"], LEVEL_OBJECT_CATALOG.Category.SUPPORT
+		):
+			continue
+		var rect := LEVEL_OBJECT_CATALOG.object_rect(object)
+		if point.x < rect.position.x or point.x > rect.end.x:
+			continue
+		var gap := absf(point.y - rect.position.y)
+		if gap <= distance:
+			best.y = roundf(rect.position.y)
+			distance = gap
+	return best
 
 
 func _draw_drag_preview(view_rect: Rect2) -> void:
 	if not _drag_active or _drag_preview_payload == null:
 		return
-	var object := {"type": _drag_kind}
+	var object := {"type": _drag_kind}.merged(_tool_properties)
 	if _drag_kind == TOOL_SELECT:
 		if not _drag_moved:
 			return
 		object = _find_object(_drag_object_id).duplicate()
 		if object.is_empty():
 			return
-	object["rect" if _is_rect_type(object["type"]) else "position"] = _drag_preview_payload
+	if _drag_handle.is_empty():
+		object["rect" if _is_rect_type(object["type"]) else "position"] = _drag_preview_payload
+	else:
+		object.merge(_drag_preview_payload, true)
 	_draw_object(object, view_rect, COLOR_GHOST.a, true)
-	var bounds := _bounds_for_object(object)
+	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
+	if _drag_kind == TOOL_SELECT and object["type"] != TOOL_VERTICAL_PLATFORM:
+		if LEVEL_OBJECT_CATALOG.is_in_category(
+			object["type"], LEVEL_OBJECT_CATALOG.Category.SUPPORT
+		):
+			_draw_attached_spikes(object, bounds, view_rect, COLOR_GHOST.a)
 	if bounds.has_area():
 		draw_rect(
 			_logical_rect_to_local(bounds, view_rect).grow(1.0), COLOR_GHOST_OUTLINE, false, 2.0
 		)
 
+	_draw_handles(object, view_rect)
+	_draw_measurement(object, view_rect)
+
+
+func _draw_measurement(object: Dictionary, view_rect: Rect2) -> void:
+	var label := ""
+	if _drag_handle.has("side") or _is_rect_type(_drag_kind):
+		var dimensions := LEVEL_OBJECT_CATALOG.object_size(object)
+		label = "%d × %d" % [dimensions.x, dimensions.y]
+	elif _drag_handle.has("setting"):
+		label = "%d px" % object[_drag_handle["setting"]]
+	elif _drag_handle.has("target"):
+		var point := _landing_point(_drag_current_logical)
+		label = "X %d   Y %d" % [point.x, point.y]
+	elif not _drag_handle.is_empty():
+		label = "%d px" % object["travel_distance"]
+	else:
+		return
+	var font := get_theme_default_font()
+	var dimensions := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	var box := Rect2(Vector2.ZERO, dimensions + Vector2(14, 6))
+	var cursor := _logical_point_to_local(_drag_current_logical, view_rect)
+	box.position = (cursor + Vector2(12, -32)).clamp(view_rect.position, view_rect.end - box.size)
+	draw_rect(box, COLOR_BACKGROUND)
+	draw_rect(box, COLOR_GHOST_OUTLINE, false)
+	var baseline := box.position + Vector2(7, 3 + font.get_ascent(13))
+	draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COLOR_GHOST_OUTLINE)
+
 
 func _hit_test(logical_position: Vector2) -> Dictionary:
 	var objects := _objects()
+	var corridor := {}
 	for object_type: String in HIT_ORDER:
 		for index in range(objects.size() - 1, -1, -1):
 			var object: Variant = objects[index]
-			if (
-				typeof(object) != TYPE_DICTIONARY
-				or object.get("type", "") != object_type
-			):
+			if typeof(object) != TYPE_DICTIONARY or object.get("type", "") != object_type:
 				continue
 
 			var bounds := _bounds_for_object(object)
-			if (
-				bounds.size != Vector2.ZERO
-				and bounds.grow(4.0).has_point(logical_position)
-			):
-				return object
-
-	return {}
+			if not bounds.has_area() or not bounds.grow(4.0).has_point(logical_position):
+				continue
+			if object_type == TOOL_VERTICAL_PLATFORM:
+				var deck := LEVEL_OBJECT_CATALOG.object_rect(object)
+				if not deck.grow(4.0).has_point(logical_position):
+					if corridor.is_empty():
+						corridor = object
+					continue
+			return object
+	return corridor
 
 
 func _hit_test_link_target(
@@ -1731,43 +1888,56 @@ func _rect_from_drag(start: Vector2, current: Vector2) -> Array:
 	return [roundi(origin.x), roundi(origin.y), roundi(dimensions.x), roundi(dimensions.y)]
 
 
-func _spike_surface_at(point: Vector2) -> Dictionary:
+func _spike_surface_at(point: Vector2) -> Rect2:
+	var closest := Rect2()
+	var distance := INF
 	for object: Variant in _objects():
-		if not object is Dictionary:
+		if not object is Dictionary or _payload_for_object(object) == null:
 			continue
-		if (
-			object.get("type")
-			not in [TOOL_SOLID_RECT, TOOL_TOGGLE_PLATFORM, TOOL_VERTICAL_PLATFORM]
+		if not LEVEL_OBJECT_CATALOG.is_in_category(
+			object["type"], LEVEL_OBJECT_CATALOG.Category.SUPPORT
 		):
 			continue
-		if _payload_for_object(object) == null:
-			continue
 		var surface := LEVEL_OBJECT_CATALOG.object_rect(object)
-		if surface.grow_side(SIDE_TOP, DEFAULT_SPIKE_TRAP_SIZE.y).has_point(point):
-			return object
-	return {}
+		var reach := DEFAULT_SPIKE_TRAP_SIZE.y
+		if not surface.grow_individual(0, reach, 0, reach).has_point(point):
+			continue
+		var gap := minf(absf(point.y - surface.position.y), absf(point.y - surface.end.y))
+		if gap < distance:
+			distance = gap
+			closest = surface
+	if closest.has_area():
+		return closest
+	var field := LevelDataValidator.PLAYFIELD
+	if point.y <= field.position.y + DEFAULT_SPIKE_TRAP_SIZE.y:
+		return Rect2(field.position.x, 0, field.size.x, field.position.y)
+	if point.y >= field.end.y - DEFAULT_SPIKE_TRAP_SIZE.y:
+		return Rect2(field.position.x, field.end.y, field.size.x, FIXED_BORDER_SIZE)
+	return Rect2()
 
 
 func _snap_spikes(rect: Array, point: Vector2) -> Array:
 	var drawing := _drag_kind == TOOL_SPIKE_TRAP and _drag_moved
 	if drawing:
 		point.x = clampf(point.x, rect[0], rect[0] + rect[2] - 1)
-	var support := _spike_surface_at(point)
-	if support.is_empty():
+	var surface := _spike_surface_at(point)
+	if not surface.has_area():
 		return rect
-	var surface := LEVEL_OBJECT_CATALOG.object_rect(support)
-	var left := ceili(surface.position.x)
-	var right := floori(surface.end.x)
+	var field := LevelDataValidator.PLAYFIELD
+	var left := ceili(maxf(surface.position.x, field.position.x))
+	var right := floori(minf(surface.end.x, field.end.x))
 	if right <= left:
 		return rect
 	var width := mini(rect[2], right - left)
-	if _drag_kind == TOOL_SELECT and width != rect[2] and support["type"] != TOOL_VERTICAL_PLATFORM:
-		return rect
 	var x := clampi(rect[0], left, right - width)
 	if drawing:
 		x = clampi(rect[0], left, right - 1)
 		width = clampi(rect[0] + rect[2] - x, 1, right - x)
-	return [x, floori(surface.position.y) - rect[3], width, rect[3]]
+	var above := floori(surface.position.y) - int(rect[3])
+	var below := ceili(surface.end.y)
+	var down := point.y > surface.get_center().y + 0.001 or above < field.position.y
+	var y := below if down and below + rect[3] <= field.end.y else above
+	return [x, y, width, rect[3]]
 
 
 func _default_rect(start: Vector2, object_type: String) -> Array:

@@ -18,6 +18,10 @@ const IMPACT_BURST_SCRIPT := preload(
 )
 const VISUAL_HALF_HEIGHT := 20.0
 const RUN_ANIMATION_MIN_SPEED := 18.0
+const KNOCKBACK_DRAG := 520.0
+const KNOCKBACK_LOCK_TIME := 0.22
+const GROUND_DECELERATION := 2300.0
+const MAXIMUM_FALL_SPEED := 900.0
 
 enum LocomotionPose {
 	IDLE,
@@ -36,10 +40,10 @@ enum DefeatCause {
 @export_category("Movement")
 @export var move_speed := 260.0
 @export var ground_acceleration := 1900.0
-@export var ground_deceleration := 2300.0
+@export var ground_deceleration := GROUND_DECELERATION
 @export var air_acceleration := 1100.0
 @export var jump_velocity := -540.0
-@export var maximum_fall_speed := 900.0
+@export var maximum_fall_speed := MAXIMUM_FALL_SPEED
 
 @export_category("Movement animation")
 @export_range(0.0, 2.0, 0.1) var idle_bob_height := 0.6
@@ -97,8 +101,8 @@ enum DefeatCause {
 @export var clear_celebration_glow_color := Color(0.72, 1.35, 0.58, 1.0)
 
 @export_category("Knockback")
-@export var knockback_lock_time := 0.22
-@export var knockback_drag := 520.0
+@export var knockback_lock_time := KNOCKBACK_LOCK_TIME
+@export var knockback_drag := KNOCKBACK_DRAG
 
 @onready var fall_visual_pivot: Node2D = $FallVisualPivot
 @onready var visual: Node2D = $FallVisualPivot/Visual

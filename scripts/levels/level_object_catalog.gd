@@ -167,7 +167,8 @@ static func object_rect(object: Dictionary) -> Rect2:
 
 
 static func lift_offset(object: Dictionary) -> Vector2:
-	return LIFT_DIRECTIONS[object.get("travel_direction", "down")] * LIFT_TRAVEL
+	var direction: Vector2 = LIFT_DIRECTIONS[object.get("travel_direction", "down")]
+	return direction * float(object.get("travel_distance", LIFT_TRAVEL))
 
 
 static func lift_corridor(deck: Rect2, object: Dictionary) -> Rect2:
@@ -259,21 +260,41 @@ static func actor_half_extents(type_id: String) -> Vector2i:
 	return _ACTOR_HALF_EXTENTS.get(type_id, Vector2i.ZERO)
 
 
-static func spikes_on_lift(spikes: Rect2, deck: Rect2) -> bool:
+static func spikes_on_surface(spikes: Rect2, deck: Rect2) -> bool:
 	return (
-		spikes.end.y == floorf(deck.position.y)
+		(spikes.end.y == floorf(deck.position.y) or spikes.position.y == ceilf(deck.end.y))
 		and spikes.position.x >= deck.position.x
 		and spikes.end.x <= deck.end.x
 	)
 
 
-static func moved_lift_spikes(spike: Dictionary, source: Rect2, target: Rect2) -> Array:
-	if not spikes_on_lift(object_rect(spike), source):
+static func spike_support(rect: Rect2, objects: Array) -> Dictionary:
+	for object: Variant in objects:
+		if not object is Dictionary or object.get("type") not in _SUPPORT_TYPES:
+			continue
+		if spikes_on_surface(rect, object_rect(object)):
+			return object
+	return {}
+
+
+static func spikes_below(rect: Rect2, support: Dictionary) -> bool:
+	if support.is_empty():
+		return rect.position.y == LevelDataValidator.PLAYFIELD_TOP
+	return rect.position.y == ceilf(object_rect(support).end.y)
+
+
+static func moved_spikes(spike: Dictionary, source: Rect2, target: Rect2) -> Array:
+	var rect := object_rect(spike)
+	var left := ceili(target.position.x)
+	var right := floori(target.end.x)
+	if not spikes_on_surface(rect, source) or left >= right:
 		return []
-	var rect: Array = spike["rect"].duplicate()
-	rect[0] += roundi(target.get_center().x - source.get_center().x)
-	rect[1] = floori(target.position.y) - rect[3]
-	return rect
+	var width := mini(spike["rect"][2], right - left)
+	var height: int = spike["rect"][3]
+	var x := int(rect.position.x) + roundi(target.get_center().x) - roundi(source.get_center().x)
+	var below := rect.position.y == ceilf(source.end.y)
+	var y := ceili(target.end.y) if below else floori(target.position.y) - height
+	return [clampi(x, left, right - width), y, width, height]
 
 
 static func _actor_types() -> Array[String]:

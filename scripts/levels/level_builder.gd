@@ -106,12 +106,7 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 				node.free()
 				_discard_placements(placements)
 				return _failure(errors)
-			(node as SpikeTrap).body_entered.connect(
-				hazard_resolver.bind(
-					Player.DefeatCause.HAZARD,
-					Vector2.UP
-				)
-			)
+			(node as SpikeTrap).body_entered.connect(_spike_hit.bind(node, hazard_resolver))
 		var parent := (
 			geometry_parent
 			if build_result["parent"] == "geometry"
@@ -146,18 +141,26 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 	}
 
 
+static func _spike_hit(body: Node2D, spike: SpikeTrap, resolver: Callable) -> void:
+	resolver.call(body, Player.DefeatCause.HAZARD, -spike.global_transform.y)
+
+
 static func _spike_parent(
 	spike: SpikeTrap, definitions: Array, objects_by_id: Dictionary, geometry: Node
 ) -> Node:
 	var rect := Rect2(spike.position - spike.trap_size * 0.5, spike.trap_size)
-	for object: Dictionary in definitions:
-		if object["type"] != LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			continue
-		if LEVEL_OBJECT_CATALOG.spikes_on_lift(rect, LEVEL_OBJECT_CATALOG.object_rect(object)):
-			var lift := objects_by_id[object["id"]] as VerticalPlatform
-			spike.position -= lift.position
-			return lift.get_node("Platform")
-	return geometry
+	var support := LEVEL_OBJECT_CATALOG.spike_support(rect, definitions)
+	if LEVEL_OBJECT_CATALOG.spikes_below(rect, support):
+		spike.rotation = PI
+	if support.is_empty() or support["type"] == LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT:
+		return geometry
+	var mechanism := objects_by_id[support["id"]] as Node2D
+	spike.position -= mechanism.position
+	if mechanism is VerticalPlatform:
+		return mechanism.get_node("Platform")
+	if mechanism is RotatingPlatform:
+		return mechanism.get_node("VisualPivot")
+	return mechanism
 
 
 static func _create_object(definition: Dictionary) -> Dictionary:

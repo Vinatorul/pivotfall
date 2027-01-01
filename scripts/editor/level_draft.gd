@@ -86,20 +86,35 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 	if object.get("shoot_through") == false:
 		object.erase("shoot_through")
 	if object["type"] == LevelObjectCatalog.TYPE_VERTICAL_PLATFORM:
-		if object.get("travel_direction") == "down":
-			object.erase("travel_direction")
-		_move_lift_spikes(next["objects"], _data["objects"][index], object)
+		_omit_lift_defaults(object)
+	if values.has("launch_impulse") and not values.has("landing_y"):
+		object.erase("landing_y")
+	if LevelObjectCatalog.is_in_category(object["type"], LevelObjectCatalog.Category.SUPPORT):
+		_move_spikes(next["objects"], _data["objects"][index], object)
 	next["objects"][index] = object
 	return _apply(next)
 
 
-func _move_lift_spikes(objects: Array, previous: Dictionary, lift: Dictionary) -> void:
+func _omit_lift_defaults(lift: Dictionary) -> void:
+	if lift.get("travel_direction") == "down":
+		lift.erase("travel_direction")
+	var distance: Variant = lift.get("travel_distance")
+	if (distance is int or distance is float) and distance == LevelObjectCatalog.LIFT_TRAVEL:
+		lift.erase("travel_distance")
+
+
+func _move_spikes(objects: Array, previous: Dictionary, support: Dictionary) -> void:
 	var source := LevelObjectCatalog.object_rect(previous)
-	var target := LevelObjectCatalog.object_rect(lift)
+	var target := LevelObjectCatalog.object_rect(support)
+	if source == target:
+		return
 	for object: Dictionary in objects:
 		if object["type"] != LevelObjectCatalog.TYPE_SPIKE_TRAP:
 			continue
-		var rect := LevelObjectCatalog.moved_lift_spikes(object, source, target)
+		var bounds := LevelObjectCatalog.object_rect(object)
+		if LevelObjectCatalog.spike_support(bounds, _data["objects"]) != previous:
+			continue
+		var rect := LevelObjectCatalog.moved_spikes(object, source, target)
 		if not rect.is_empty():
 			object["rect"] = rect
 

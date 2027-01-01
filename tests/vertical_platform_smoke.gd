@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_shooter_height_and_goal()
 	await _test_editor_vertical_slice()
 	await _test_editor_horizontal_lift()
+	await _test_long_travel()
 
 	if failures.is_empty():
 		print("VERTICAL_PLATFORM_SMOKE_OK")
@@ -157,7 +158,6 @@ func _test_builtin_schema_and_preview() -> void:
 	for invalid_key: String in [
 		"starts_lowered",
 		"travel_offset",
-		"travel_distance",
 		"direction",
 		"warning_time",
 		"travel_time",
@@ -265,7 +265,7 @@ func _test_horizontal_corridor() -> void:
 		player["position"] = [460, 400]
 		_expect_valid(data, "player below a horizontal lift")
 		player["position"] = [460 + sign_x * 100, 330]
-		_expect_invalid_with_fragments(data, "player in the path", ["future sweep"])
+		_expect_valid(data, "player in the path")
 		player["position"] = [460, 300]
 		var wall := {"id": "wall", "type": "solid_rect", "rect": [460 + sign_x * 100, 280, 20, 20]}
 		data["objects"].append(wall)
@@ -433,11 +433,7 @@ func _test_corridor_validation() -> void:
 		actor_in_future_sweep,
 		"player_start"
 	)["position"] = [480, 360]
-	_expect_invalid_with_fragments(
-		actor_in_future_sweep,
-		"actor spawned inside the lift's future body sweep",
-		["player_start", "lift_1", "future sweep"]
-	)
+	_expect_valid(actor_in_future_sweep, "actor spawned inside the lift's future body sweep")
 
 	var actor_touching_sweep_side := _make_forward_reference_level()
 	_object_by_id(
@@ -1315,6 +1311,34 @@ func _test_editor_horizontal_lift() -> void:
 	await _choose_lift_direction(editor, "down")
 	lift = editor.draft.find_object("lift_1")
 	_expect(not lift.has("travel_direction"), "Vertical lift lost its compact representation.")
+	await _cleanup_current_scene()
+
+
+func _test_long_travel() -> void:
+	var editor := EDITOR_SCENE.instantiate() as LevelEditor
+	root.add_child(editor)
+	current_scene = editor
+	var data := _make_bounds_level([120, 310])
+	_object_by_id(data, "lift_1")["travel_direction"] = "right"
+	data["objects"].append({"id": "wall", "type": "solid_rect", "rect": [480, 290, 40, 40]})
+	editor.draft.replace(data)
+	editor._select_object("lift_1")
+	await process_frame
+	var field := _find_property_editor(editor, "ХОД, PX") as LineEdit
+	_expect(field.text == "136", "Wrong travel on an old lift.")
+	field.text = "700"
+	field.text_submitted.emit(field.text)
+	await process_frame
+	_expect(editor.draft.find_object("lift_1").get("travel_distance") == 700, "Ignored travel.")
+	var hit := editor.canvas._hit_test(Vector2(500, 310))
+	_expect(hit.get("id") == "wall", "Lift path intercepted a click on the wall.")
+	await _choose_lift_direction(editor, "down")
+	var lift := editor.draft.find_object("lift_1")
+	_expect(lift["position"] == [120, 42], "Long lift outside the playfield.")
+	_expect(lift.get("travel_distance") == 488, "Vertical travel should fit the playfield.")
+	_expect(editor.validation_result["ok"], "Direction change left an invalid level.")
+	editor.draft.undo()
+	_expect(editor.draft.find_object("lift_1")["travel_distance"] == 700, "Undo lost travel.")
 	await _cleanup_current_scene()
 
 
