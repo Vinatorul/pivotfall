@@ -699,18 +699,20 @@ func _draw_links(view_rect: Rect2) -> void:
 		var source := object as Dictionary
 		if not _is_link_source_type(str(source.get("type", ""))):
 			continue
-		_draw_stored_link(source, view_rect)
+		var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
+		if ids.is_empty():
+			_draw_broken_link(_object_anchor(source), view_rect)
+		for target_id in ids:
+			_draw_stored_link(source, target_id, view_rect)
 	_draw_pending_link(view_rect)
 
 
-func _draw_stored_link(source: Dictionary, view_rect: Rect2) -> void:
+func _draw_stored_link(source: Dictionary, target_id: String, view_rect: Rect2) -> void:
 	var source_type := str(source.get("type", ""))
 	var source_position := _object_anchor(source)
-	var target := _find_object(str(source.get("target_id", "")))
+	var target := _find_object(target_id)
 	var selected := str(source.get("id", "")) == _selected_id
-	if not target.is_empty() and _is_link_target_type(
-		source_type, str(target.get("type", ""))
-	):
+	if not target.is_empty() and _is_link_target_type(source_type, str(target.get("type", ""))):
 		_draw_logical_link(
 			source_position,
 			_object_anchor(target),

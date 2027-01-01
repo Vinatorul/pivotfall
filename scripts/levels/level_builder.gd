@@ -513,20 +513,22 @@ static func _resolve_hinge_link(
 	geometry_parent: Node
 ) -> String:
 	var source_id: String = definition["id"]
-	var target_id: String = definition["target_id"]
-	var source := objects_by_id.get(source_id) as Node
-	var target := objects_by_id.get(target_id) as Node
-	if not source is Hinge:
+	var source := objects_by_id.get(source_id) as Hinge
+	if not is_instance_valid(source):
 		return "Object '%s' is not a hinge during link resolution." % source_id
-	if not _is_hinge_target(target):
-		return (
-			"Hinge '%s' target '%s' is missing or is not a supported mechanism."
-			% [source_id, target_id]
-		)
-	(source as Hinge).configure_target(target)
-	_append_link(
-		placements, geometry_parent, source, target, source_id, LINK_COLOR
-	)
+	var targets: Array[Node] = []
+	for target_id in LEVEL_OBJECT_CATALOG.link_target_ids(definition):
+		var target := objects_by_id.get(target_id) as Node
+		if not _is_hinge_target(target):
+			return (
+				"Hinge '%s' target '%s' is missing or is not a supported mechanism."
+				% [source_id, target_id]
+			)
+		targets.append(target)
+	if targets.is_empty():
+		return "Hinge '%s' has no targets." % source_id
+	source.configure_targets(targets)
+	_append_links(placements, geometry_parent, source, targets, LINK_COLOR)
 	return ""
 
 
@@ -537,24 +539,22 @@ static func _resolve_pressure_link(
 	geometry_parent: Node
 ) -> String:
 	var source_id: String = definition["id"]
-	var target_id: String = definition["target_id"]
-	var source := objects_by_id.get(source_id) as Node
-	var target := objects_by_id.get(target_id) as Node
-	if not source is PressurePlate:
-		return (
-			"Object '%s' is not a pressure plate during link resolution."
-			% source_id
-		)
-	if not target is TogglePlatform:
-		return (
-			"Pressure plate '%s' target '%s' is missing or incompatible."
-			% [source_id, target_id]
-		)
-	(source as PressurePlate).configure_target(target as TogglePlatform)
-	_append_link(
-		placements, geometry_parent, source, target, source_id,
-		PRESSURE_LINK_COLOR, "PressureLink"
-	)
+	var source := objects_by_id.get(source_id) as PressurePlate
+	if not is_instance_valid(source):
+		return "Object '%s' is not a pressure plate during link resolution." % source_id
+	var targets: Array[TogglePlatform] = []
+	for target_id in LEVEL_OBJECT_CATALOG.link_target_ids(definition):
+		var target := objects_by_id.get(target_id) as TogglePlatform
+		if not is_instance_valid(target):
+			return (
+				"Pressure plate '%s' target '%s' is missing or incompatible."
+				% [source_id, target_id]
+			)
+		targets.append(target)
+	if targets.is_empty():
+		return "Pressure plate '%s' has no targets." % source_id
+	source.configure_targets(targets)
+	_append_links(placements, geometry_parent, source, targets, PRESSURE_LINK_COLOR, "PressureLink")
 	return ""
 
 
@@ -566,37 +566,32 @@ static func _is_hinge_target(target: Node) -> bool:
 	)
 
 
-static func _append_link(
+static func _append_links(
 	placements: Array[Dictionary],
 	parent: Node,
 	source: Node2D,
-	target: Node2D,
-	source_id: String,
+	targets: Array,
 	color: Color,
 	prefix := "Link"
 ) -> void:
-	var cable := _create_link_line(
-		source, target, source_id, color, prefix
-	)
-	placements.append({"parent": parent, "node": cable})
+	for target: Node2D in targets:
+		var suffix := "-%s" % target.name if targets.size() > 1 else ""
+		var cable_name := "%s_%s%s" % [prefix, source.name, suffix]
+		var cable := _create_link_line(source, target, color, cable_name)
+		placements.append({"parent": parent, "node": cable})
 
 
 static func _create_link_line(
-	source: Node2D,
-	target: Node2D,
-	source_id: String,
-	color: Color,
-	prefix: String
+	source: Node2D, target: Node2D, color: Color, cable_name: String
 ) -> Line2D:
 	var cable := Line2D.new()
-	cable.name = StringName("%s_%s" % [prefix, source_id])
+	cable.name = StringName(cable_name)
 	cable.z_index = -2
 	cable.width = LINK_WIDTH
 	cable.default_color = color
-	cable.points = PackedVector2Array(
-		[source.position, target.position]
-	)
-	cable.set_meta("level_link_source_id", source_id)
+	cable.points = PackedVector2Array([source.position, target.position])
+	cable.set_meta("level_link_source_id", str(source.name))
+	cable.set_meta("level_link_target_id", str(target.name))
 	return cable
 
 

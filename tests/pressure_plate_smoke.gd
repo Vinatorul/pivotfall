@@ -174,7 +174,8 @@ func _test_editor_embedded_playtest() -> void:
 	root.add_child(editor)
 	current_scene = editor
 	await process_frame
-	editor.draft.replace(_fixture(), true)
+	var level := VALIDATOR.validate_and_normalize(_fixture())
+	editor.draft.replace(level["data"], true)
 	await process_frame
 	_expect(
 		bool(editor.validation_result.get("ok", false)),
