@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload(
 	"res://scenes/level_runtime_arena.tscn"
@@ -390,10 +391,7 @@ func _test_editor_vertical_slice() -> void:
 		"Physical J did not select the double_jump_pickup tool."
 	)
 
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(300, 420) * 0.6
-	)
+	CANVAS_INPUT.press(editor.canvas, Vector2(300, 420))
 	await process_frame
 	var pickup_id := editor.selected_id
 	var placed := editor.draft.find_object(pickup_id)
@@ -405,18 +403,7 @@ func _test_editor_vertical_slice() -> void:
 	)
 
 	editor.call("_set_tool", "select")
-	editor.canvas.call(
-		"_begin_primary_action",
-		Vector2(300, 420) * 0.6
-	)
-	editor.canvas.call(
-		"_update_drag",
-		Vector2(320, 400) * 0.6
-	)
-	editor.canvas.call(
-		"_finish_primary_action",
-		Vector2(320, 400) * 0.6
-	)
+	CANVAS_INPUT.drag(editor.canvas, Vector2(300, 420), Vector2(320, 400))
 	await process_frame
 	var moved := editor.draft.find_object(pickup_id)
 	_expect(
