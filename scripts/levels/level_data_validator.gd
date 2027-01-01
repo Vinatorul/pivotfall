@@ -57,7 +57,6 @@ const CATAPULT_SIZE := Vector2i(180, 20)
 const CATAPULT_MINIMUM_Y := 94
 const VERTICAL_PLATFORM_SIZE := Vector2i(80, 20)
 const VERTICAL_PLATFORM_TRAVEL := 136
-const VERTICAL_PLATFORM_MINIMUM_Y := 82
 const HINGE_RADIUS := 18
 # ceil(12px glow * 105% pulse + 2px bob).
 const DOUBLE_JUMP_PICKUP_ANIMATED_CLEARANCE := 15
@@ -288,7 +287,6 @@ static func validate_and_normalize(raw: Variant) -> Dictionary:
 		errors
 	)
 	_validate_spike_trap_placements(normalized_objects, errors)
-	_validate_vertical_platform_corridors(normalized_objects, errors)
 	_validate_actor_placements(normalized_objects, errors)
 	normalized["objects"] = normalized_objects
 	if not errors.is_empty():
@@ -1174,61 +1172,44 @@ static func _validate_vertical_platform_playfield_bounds(
 	var corridor := _vertical_platform_corridor_rect(point)
 	if (
 		corridor.position.x < PLAYFIELD_LEFT
-		or point[1] < VERTICAL_PLATFORM_MINIMUM_Y
+		or corridor.position.y < PLAYFIELD_TOP
 		or corridor.end.x > PLAYFIELD_RIGHT
 		or corridor.end.y > PLAYFIELD_BOTTOM
 	):
-		errors.append(
-			(
-				"Object '%s' travel and passenger clearance must fit inside "
-				+ "the runtime playfield."
-			)
-			% object_id
-		)
+		errors.append("Object '%s' travel must fit inside the runtime playfield." % object_id)
 
 
-static func _validate_vertical_platform_corridors(
-	objects: Array[Dictionary],
-	errors: Array[String]
+static func _clearance_warning_rect(object: Dictionary) -> Rect2:
+	var rect := _mechanism_collision_rect(object)
+	if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		return rect.grow_side(SIDE_TOP, 1.0)
+	return rect
+
+
+static func _collect_vertical_platform_warnings(
+	objects: Array[Dictionary], warnings: Array[String]
 ) -> void:
 	for lift_index in objects.size():
 		var lift: Dictionary = objects[lift_index]
 		if lift["type"] != OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			continue
-		var passenger_clearance := (
-			_vertical_platform_passenger_clearance_rect(
-				lift["position"]
-			)
-		)
-		for other_index in objects.size():
-			if other_index == lift_index:
-				continue
-			var other: Dictionary = objects[other_index]
-			if (
-				other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
-				and other_index < lift_index
-			):
-				continue
-			var other_rect := _mechanism_collision_rect(other)
-			if (
-				other_rect.size == Vector2.ZERO
-				or not _rects_overlap_strictly(
-					passenger_clearance,
-					other_rect
-				)
-			):
-				continue
-			errors.append(
+		var clearance := _clearance_warning_rect(lift)
+		if clearance.position.y < PLAYFIELD_TOP:
+			warnings.append(
 				(
-					"Vertical platform '%s' clearance corridor "
-					+ "overlaps %s '%s'."
+					"Vertical platform '%s' has insufficient passenger clearance below the ceiling."
+					% lift["id"]
 				)
-				% [
-					lift["id"],
-					other["type"],
-					other["id"],
-				]
 			)
+		for other_index in objects.size():
+			var other: Dictionary = objects[other_index]
+			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
+				continue
+			var other_rect := _clearance_warning_rect(other)
+			if other_rect.has_area() and _rects_overlap_strictly(clearance, other_rect):
+				var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
+				message += " Passengers may get stuck."
+				warnings.append(message % [lift["id"], other["type"], other["id"]])
 
 
 static func _validate_spike_trap_placements(
@@ -1524,6 +1505,7 @@ static func _collect_warnings(
 	objects: Array[Dictionary]
 ) -> Array[String]:
 	var warnings: Array[String] = []
+	_collect_vertical_platform_warnings(objects, warnings)
 	var solids: Array[Rect2] = []
 	var targeted_platforms := {}
 	for object: Dictionary in objects:

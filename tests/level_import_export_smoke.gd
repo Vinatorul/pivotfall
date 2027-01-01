@@ -54,6 +54,7 @@ func _run() -> void:
 	await _test_export(editor)
 	await _test_invalid_imports(editor)
 	await _test_new_import(editor)
+	await _test_gate_in_lift_path(editor)
 	await _test_dirty_and_conflicting_import(editor)
 	await _test_transport_results(editor)
 	await _test_web_import_overlay()
@@ -243,6 +244,38 @@ func _test_new_import(editor: LevelEditor) -> void:
 		and not _has_auxiliary_storage_files(level_id),
 		"Imported level was not selected cleanly in Load."
 	)
+
+
+func _test_gate_in_lift_path(editor: LevelEditor) -> void:
+	var level_id := _new_level_id("lift")
+	var data := _make_level(level_id, "LIFT AND GATE")
+	var lift := {"id": "shared_lift", "type": "vertical_platform", "position": [750, 230]}
+	data["objects"].append(lift)
+	queued_import_result = _import_result(data, "lift.json")
+	editor.import_button.pressed.emit()
+	var stored := LEVEL_STORAGE.load_user_level(level_id)
+	_expect(
+		(
+			stored.get("data") == data
+			and "shared_lift" in editor.problems.text
+			and "clearance corridor overlaps toggle_wall 'shared_gate'" in editor.problems.text
+			and not editor.save_button.disabled
+			and not editor.export_button.disabled
+			and not editor.test_button.disabled
+		),
+		"Gate in the lift corridor should warn without blocking the editor."
+	)
+	exported_files.clear()
+	editor.export_button.pressed.emit()
+	_expect(exported_files.size() == 1, "Gate clearance warning blocked export.")
+	editor.test_button.pressed.emit()
+	await process_frame
+	var runtime := editor.playtest_runtime as LevelRuntimeArena
+	_expect(
+		is_instance_valid(runtime) and runtime.level_loaded,
+		"Gate clearance warning blocked playtest."
+	)
+	editor.call("_stop_playtest")
 
 
 func _test_dirty_and_conflicting_import(editor: LevelEditor) -> void:

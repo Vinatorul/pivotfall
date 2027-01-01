@@ -55,7 +55,7 @@ const VERTICAL_PLATFORM_SIZE := Vector2(80.0, 20.0)
 const VERTICAL_PLATFORM_TRAVEL_OFFSET := Vector2(0.0, 136.0)
 const VERTICAL_PLATFORM_STOP_RADIUS := 8.0
 const VERTICAL_PLATFORM_TRACK_WIDTH := 4.0
-const VERTICAL_PLATFORM_MIN_POSITION := Vector2(72.0, 82.0)
+const VERTICAL_PLATFORM_MIN_POSITION := Vector2(72.0, 42.0)
 const VERTICAL_PLATFORM_MAX_POSITION := Vector2(888.0, 394.0)
 const VERTICAL_PLATFORM_PASSENGER_MAX_GAP := 64.0
 const VERTICAL_PLATFORM_PASSENGER_ALPHA := 0.42
@@ -1373,15 +1373,6 @@ func _draw_vertical_passenger_preview(
 		_player_spawn_position(),
 		destination_blockers
 	)
-	for passenger: Dictionary in passengers:
-		if passenger.get("type", "") != TOOL_PLAYER_SPAWN:
-			continue
-		destination_player = _vertical_platform_passenger_destination(
-			passenger,
-			position
-		)
-		break
-
 	var preview_alpha := alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA
 	for passenger: Dictionary in passengers:
 		var source_bounds := _bounds_for_object(passenger)
@@ -1397,8 +1388,7 @@ func _draw_vertical_passenger_preview(
 
 		var object_type := str(passenger.get("type", ""))
 		var destination := _vertical_platform_passenger_destination(
-			passenger,
-			position
+			passenger, destination_blockers
 		)
 		var destination_values := [
 			destination.x,
@@ -1506,18 +1496,9 @@ func _vertical_platform_passengers(
 
 
 func _vertical_platform_passenger_destination(
-	actor: Dictionary,
-	platform_position: Vector2
+	actor: Dictionary, blockers: Array[Dictionary]
 ) -> Vector2:
-	var object_type := str(actor.get("type", ""))
-	var half_extents := _actor_half_extents(object_type)
-	var source_position := _object_anchor(actor)
-	return Vector2(
-		source_position.x,
-		vertical_platform_lower_rect(
-			platform_position
-		).position.y - half_extents.y
-	)
+	return _resting_actor_position(actor["type"], _object_anchor(actor), blockers)
 
 
 func _vertical_platform_destination_blockers(
