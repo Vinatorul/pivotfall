@@ -1,6 +1,5 @@
 extends SceneTree
 
-const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload("res://scenes/level_runtime_arena.tscn")
 const LEVEL_DATA_CODEC := preload(
@@ -25,6 +24,7 @@ func _run() -> void:
 	_test_corridor_validation()
 	await _test_builder_forward_reference()
 	await _test_passenger_round_trip()
+	await _test_pressure_plate_lift()
 	await _test_shooter_height_and_goal()
 	await _test_editor_vertical_slice()
 
@@ -561,6 +561,116 @@ func _test_passenger_round_trip() -> void:
 	await _cleanup_current_scene()
 
 
+func _test_pressure_plate_lift() -> void:
+	var editor := EDITOR_SCENE.instantiate() as LevelEditor
+	root.add_child(editor)
+	current_scene = editor
+	await process_frame
+	var data := _make_forward_reference_level()
+	data["objects"][_object_index(data, "lift_hinge")] = {
+		"id": "plate",
+		"type": "pressure_plate",
+		"rect": [180, 476, 80, 20],
+		"target_id": "",
+		"active_while_pressed": false,
+	}
+	editor.draft.replace(data)
+	await _link_plate_to_lift(editor)
+	_add_plate_bridge(editor)
+	if editor.validation_result["ok"]:
+		editor.call("_start_playtest")
+		await process_frame
+		var arena := editor.playtest_runtime as LevelRuntimeArena
+		if is_instance_valid(arena) and arena.level_loaded:
+			await _verify_plate_travel(arena)
+			editor.call("_stop_playtest")
+		else:
+			failures.append("Could not play the pressure-controlled lift.")
+	await _cleanup_current_scene()
+
+
+func _link_plate_to_lift(editor: LevelEditor) -> void:
+	editor.call("_select_object", "plate")
+	await process_frame
+	var targets := _find_property_editor(editor, "TARGET") as OptionButton
+	for index in targets.item_count:
+		if targets.get_item_metadata(index) == "lift_1":
+			targets.item_selected.emit(index)
+			break
+	_expect(editor.validation_result["ok"], "Plate dropdown failed to link the lift.")
+	editor.call("_undo")
+	_expect(not editor.draft.find_object("plate")["active_while_pressed"], "Undo lost ВЫКЛ.")
+	editor.call("_begin_pressure_linking", "plate")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = _canvas_point(editor, Vector2(460, 400))
+	editor.canvas.call("_gui_input", click)
+	await process_frame
+	var plate := editor.draft.find_object("plate")
+	var action := _find_property_editor(editor, "ПРИ НАЖАТИИ") as Label
+	_expect(
+		(
+			plate["target_id"] == "lift_1"
+			and plate["active_while_pressed"]
+			and is_instance_valid(action)
+			and action.text == "ВНИЗ"
+			and editor.validation_result["ok"]
+		),
+		"Choosing the lift on the canvas did not set a valid downward action."
+	)
+
+
+func _add_plate_bridge(editor: LevelEditor) -> void:
+	var bridge := {
+		"id": "bridge",
+		"type": "toggle_platform",
+		"rect": [600, 400, 160, 20],
+		"starts_active": false,
+	}
+	editor.draft.add_object(bridge)
+	editor.call("_set_link_target", "plate", "", "bridge")
+	_expect(editor.validation_result["ok"], "The plate could not control a lift and a bridge.")
+
+
+func _canvas_point(editor: LevelEditor, point: Vector2) -> Vector2:
+	return editor.canvas.call(
+		"_logical_point_to_local", point, editor.canvas.call("_canvas_view_rect")
+	)
+
+
+func _verify_plate_travel(arena: LevelRuntimeArena) -> void:
+	var plate := arena.get_level_object("plate") as PressurePlate
+	var bridge := arena.get_level_object("bridge") as TogglePlatform
+	var lift := arena.get_level_object("lift_1") as VerticalPlatform
+	var player := arena.get_level_object("player_start") as Player
+	var shooter := arena.get_level_object("shooter_1") as ShooterEnemy
+	shooter.line_length = 0.0
+	_expect(plate.target == lift and not lift.is_transitioning, "Lift moved before the press.")
+	player.global_position = Vector2(220, 476)
+	var lowered := await _wait_for_lift(lift, true)
+	_expect(bridge.is_active, "The bridge did not activate alongside the lift.")
+	_expect(
+		plate.is_pressed and lowered and lift.platform.position.is_equal_approx(lift.travel_offset),
+		"Stepping on the plate did not lower the lift."
+	)
+	player.global_position = Vector2(120, 476)
+	var raised := await _wait_for_lift(lift, false)
+	_expect(not bridge.is_active, "Releasing the lift left the bridge active.")
+	_expect(
+		not plate.is_pressed and raised and lift.platform.position.is_zero_approx(),
+		"Leaving the plate did not raise the lift."
+	)
+	player.global_position = Vector2(220, 476)
+	_expect(await _wait_for_lift_motion(lift), "The second press did not start the lift.")
+	player.global_position = Vector2(120, 476)
+	_expect(await _wait_for_lift(lift, false), "The lift ignored release during descent.")
+	plate.body_entered.emit(player)
+	plate.body_exited.emit(player)
+	plate.body_entered.emit(player)
+	_expect(await _wait_for_lift(lift, true), "Re-press during the warning did not cancel return.")
+
+
 func _test_shooter_height_and_goal() -> void:
 	var loaded: Dictionary = (
 		LEVEL_STORAGE.load_builtin_level("arena_07_data")
@@ -769,7 +879,7 @@ func _test_editor_vertical_slice() -> void:
 		"Physical 9 did not select and reveal the lift tool."
 	)
 
-	CANVAS_INPUT.press(editor.canvas, Vector2(600, 300))
+	editor.canvas.call("_begin_primary_action", _canvas_point(editor, Vector2(600, 300)))
 	await process_frame
 	var placed_id: String = editor.selected_id
 	var placed := editor.draft.find_object(placed_id)

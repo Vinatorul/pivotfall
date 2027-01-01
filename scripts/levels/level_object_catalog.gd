@@ -79,6 +79,7 @@ const _HINGE_TARGET_TYPES: Array[String] = [
 const _PRESSURE_TARGET_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
+	TYPE_VERTICAL_PLATFORM,
 ]
 const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
 	TYPE_PLAYER_SPAWN: Vector2i(14, 20),

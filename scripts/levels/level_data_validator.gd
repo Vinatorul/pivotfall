@@ -53,7 +53,7 @@ const ROOT_KEYS := [
 	"objects",
 ]
 const CANVAS_KEYS := ["width", "height", "grid_size"]
-const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way"]
+const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through"]
 const SPIKE_TRAP_KEYS := ["id", "type", "rect"]
 const POINT_KEYS := ["id", "type", "position", "size"]
 const TOGGLE_KEYS := ["id", "type", "rect", "starts_active"]
@@ -364,7 +364,7 @@ static func _read_rect(
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_SOLID_RECT:
 			_reject_unknown_keys(object, SOLID_RECT_KEYS, path, errors)
-			data["one_way"] = _read_boolean(object.get("one_way", false), path + ".one_way", errors)
+			_read_solid_flags(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 			_reject_unknown_keys(object, SPIKE_TRAP_KEYS, path, errors)
 		_:
@@ -383,6 +383,19 @@ static func _read_rect(
 		_validate_spike_trap_playfield_bounds(rect, data["id"], errors)
 	elif data["type"] != OBJECT_CATALOG.TYPE_SOLID_RECT:
 		_validate_toggle_platform_playfield_bounds(rect, data["id"], errors)
+
+
+static func _read_solid_flags(
+	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
+) -> void:
+	data["one_way"] = _read_boolean(object.get("one_way", false), path + ".one_way", errors)
+	var shoot_through: Variant = _read_boolean(
+		object.get("shoot_through", false), path + ".shoot_through", errors
+	)
+	if data["one_way"] and shoot_through:
+		errors.append("%s cannot be both one_way and shoot_through." % path)
+	if shoot_through:
+		data["shoot_through"] = true
 
 
 static func _read_point(
@@ -803,7 +816,7 @@ static func _validate_controller_target(
 		return
 	var requirement := "a supported mechanism"
 	if object["type"] == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-		requirement = "a toggle platform or wall"
+		requirement = "a toggle platform, wall or lift"
 	errors.append(
 		(
 			"%s '%s' target '%s' must be %s; got '%s'."
@@ -844,6 +857,12 @@ static func _validate_pressure_target_state(
 	target: Dictionary,
 	errors: Array[String]
 ) -> void:
+	if target["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		if not plate["active_while_pressed"]:
+			errors.append(
+				"Pressure plate '%s' active_while_pressed must be true for a lift." % plate["id"]
+			)
+		return
 	var expected := not bool(plate["active_while_pressed"])
 	if bool(target["starts_active"]) == expected:
 		return

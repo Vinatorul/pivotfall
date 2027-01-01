@@ -1065,7 +1065,7 @@ func _active_link_source_type() -> String:
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Сначала добавьте механизм на поле."
-	return "Сначала поставьте платформу или ворота для плиты."
+	return "Сначала нужна платформа, ворота или лифт."
 
 
 func _choose_link_target_notice(source_id: String, source_type: String) -> String:
@@ -1077,7 +1077,7 @@ func _choose_link_target_notice(source_id: String, source_type: String) -> Strin
 func _invalid_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Цель шарнира должна быть поддерживаемым механизмом."
-	return "Цель плиты должна быть платформой или воротами."
+	return "С плитой можно связать платформу, ворота или лифт."
 
 
 func _link_targets(source_type: String) -> Array[String]:
@@ -1127,6 +1127,13 @@ func _refresh_inspector_hint() -> void:
 		)
 		return
 	var selected := draft.find_object(selected_id)
+	if selected.get("type", "") == TOOL_SOLID:
+		inspector_hint.text = (
+			"GRATE — решётка пропускает только снаряды.\n"
+			+ "ONE WAY — можно запрыгнуть снизу. Снаряды не проходят."
+		)
+		inspector_hint.modulate = Color.WHITE
+		return
 	if selected.get("type", "") in [TOOL_SHOVE, TOOL_SHOOTER, TOOL_CATAPULT]:
 		_show_behavior_hint(selected)
 		return
@@ -1205,7 +1212,7 @@ func _show_behavior_hint(selected: Dictionary) -> void:
 		else:
 			inspector_hint.text = (
 				"ЛИНИЯ %s PX\n" % _format_number(values["line_length"])
-				+ "Пол и активные платформы блокируют выстрел."
+				+ "Линия прицела проходит сквозь решётки."
 			)
 			inspector_hint.modulate = Color(0.718, 0.376, 0.925)
 	elif selected["type"] == TOOL_CATAPULT:
@@ -2061,12 +2068,24 @@ func _add_rect_object_properties(object: Dictionary) -> void:
 	_add_numeric_property("HEIGHT", "rect:3", rect[3])
 	match object["type"]:
 		TOOL_SOLID:
-			_add_collision_property(bool(object.get("one_way", false)))
+			_add_collision_property(object)
 		TOOL_TOGGLE, TOOL_WALL:
 			_add_start_state_property(bool(object.get("starts_active", true)))
 		TOOL_PRESSURE_PLATE:
-			_add_link_properties(object)
-			_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
+			_add_pressure_plate_properties(object)
+
+
+func _add_pressure_plate_properties(object: Dictionary) -> void:
+	_add_link_properties(object)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(object)
+	var lifts := 0
+	for target_id in ids:
+		if draft.find_object(target_id).get("type") == TOOL_LIFT:
+			lifts += 1
+	if lifts > 0:
+		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ" if lifts == ids.size() else "ВКЛ / ВНИЗ")
+		return
+	_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
 
 
 func _add_readonly_property(label_text: String, value: String) -> void:
@@ -2167,28 +2186,26 @@ func _add_pressed_state_property(current: bool) -> void:
 	row.add_child(options)
 
 
-func _add_collision_property(current_one_way: bool) -> void:
+func _add_collision_property(object: Dictionary) -> void:
 	var target_id := selected_id
 	var row := _make_property_row("COLLISION")
 	var options := OptionButton.new()
 	options.add_item("SOLID")
-	options.set_item_metadata(0, false)
+	options.set_item_metadata(0, {"one_way": false, "shoot_through": false})
 	options.add_item("ONE WAY")
-	options.set_item_metadata(1, true)
-	options.select(1 if current_one_way else 0)
+	options.set_item_metadata(1, {"one_way": true, "shoot_through": false})
+	options.add_item("GRATE")
+	options.set_item_metadata(2, {"one_way": false, "shoot_through": true})
+	if object.get("one_way", false):
+		options.select(1)
+	elif object.get("shoot_through", false):
+		options.select(2)
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.item_selected.connect(
 		func(index: int) -> void:
 			if syncing_ui:
 				return
-			draft.update_object(
-				target_id,
-				{
-					"one_way": bool(
-						options.get_item_metadata(index)
-					)
-				}
-			)
+			draft.update_object(target_id, options.get_item_metadata(index))
 	)
 	row.add_child(options)
 
@@ -2258,7 +2275,8 @@ func _populate_target_options(
 
 
 func _set_link_target(source_id: String, previous_id: String, target_id: String) -> void:
-	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(draft.find_object(source_id))
+	var source := draft.find_object(source_id)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
 	if target_id != previous_id and target_id in ids:
 		_set_notice("Эта цель уже выбрана.", true)
 		return
@@ -2269,7 +2287,13 @@ func _set_link_target(source_id: String, previous_id: String, target_id: String)
 		ids.append(target_id)
 	elif previous_id in ids:
 		ids[ids.find(previous_id)] = target_id
-	if not draft.update_object(source_id, LEVEL_OBJECT_CATALOG.link_fields(ids)):
+	var changes := LEVEL_OBJECT_CATALOG.link_fields(ids)
+	if (
+		source.get("type") == TOOL_PRESSURE_PLATE
+		and draft.find_object(target_id).get("type") == TOOL_LIFT
+	):
+		changes["active_while_pressed"] = true
+	if not draft.update_object(source_id, changes):
 		return
 	if target_id.is_empty():
 		_set_notice("Связь с «%s» удалена." % previous_id)

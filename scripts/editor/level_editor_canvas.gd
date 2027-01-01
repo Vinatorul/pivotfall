@@ -739,7 +739,7 @@ func _draw_rect_object(object: Dictionary, view_rect: Rect2, alpha: float) -> vo
 	var rect: Array = object["rect"]
 	match object["type"]:
 		TOOL_SOLID_RECT:
-			_draw_solid(rect, view_rect, alpha, bool(object.get("one_way", false)))
+			_draw_solid(rect, view_rect, alpha, object)
 		TOOL_SPIKE_TRAP:
 			_draw_spike_trap(rect, view_rect, alpha)
 		TOOL_PRESSURE_PLATE:
@@ -757,30 +757,21 @@ func _draw_rect_object(object: Dictionary, view_rect: Rect2, alpha: float) -> vo
 
 
 func _draw_solid(
-	rect_values: Array,
-	view_rect: Rect2,
-	alpha: float,
-	one_way := false
+	rect_values: Array, view_rect: Rect2, alpha: float, object: Dictionary = {}
 ) -> void:
 	var logical_rect := _rect_from_payload(rect_values)
 	var local_rect := _logical_rect_to_local(logical_rect, view_rect)
-	var body_color := (
-		COLOR_ONE_WAY_SOLID if one_way else COLOR_SOLID
-	)
-	var edge_color := (
-		COLOR_ONE_WAY_EDGE if one_way else COLOR_SOLID_EDGE
-	)
+	if object.get("shoot_through", false):
+		LevelSolidRect.draw_grate(self, local_rect, _canvas_scale(), alpha)
+		return
+	var one_way := bool(object.get("one_way", false))
+	var body_color := COLOR_ONE_WAY_SOLID if one_way else COLOR_SOLID
+	var edge_color := COLOR_ONE_WAY_EDGE if one_way else COLOR_SOLID_EDGE
 	draw_rect(local_rect, _with_alpha(body_color, alpha))
 
 	var edge_height := minf(TOP_EDGE_HEIGHT, logical_rect.size.y)
-	var logical_edge := Rect2(
-		logical_rect.position,
-		Vector2(logical_rect.size.x, edge_height)
-	)
-	draw_rect(
-		_logical_rect_to_local(logical_edge, view_rect),
-		_with_alpha(edge_color, alpha)
-	)
+	var logical_edge := Rect2(logical_rect.position, Vector2(logical_rect.size.x, edge_height))
+	draw_rect(_logical_rect_to_local(logical_edge, view_rect), _with_alpha(edge_color, alpha))
 
 
 func _draw_spike_trap(rect_values: Array, view_rect: Rect2, alpha: float) -> void:
@@ -1449,6 +1440,7 @@ func _initial_collision_rects(
 			{
 				"id": str(object.get("id", "")),
 				"rect": blocker_rect,
+				"shoot_through": object.get("shoot_through", false),
 			}
 		)
 	return blockers
@@ -1501,6 +1493,8 @@ static func _clip_shooter_aim(preview: Dictionary, blockers: Array[Dictionary]) 
 	var lateral := direction.orthogonal() * SHOOTER_PROJECTILE_RADIUS
 	var nearest_t := 1.0
 	for blocker: Dictionary in blockers:
+		if blocker.get("shoot_through", false):
+			continue
 		var rect: Rect2 = blocker.get("rect", Rect2())
 		for offset: Vector2 in [-lateral, Vector2.ZERO, lateral]:
 			var hit_t := _segment_rect_hit_t(muzzle + offset, end + offset, rect)

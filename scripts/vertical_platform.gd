@@ -17,6 +17,8 @@ const WARNING_COLOR := Color(0.925, 0.58, 0.267, 0.9)
 @export var travel_time := 1.0
 @export var starts_lowered := false
 
+var _reverse_after_travel := false
+
 @onready var track: Line2D = $Track
 @onready var lower_stop: Node2D = $LowerStop
 @onready var target_preview: Node2D = $TargetPreview
@@ -92,12 +94,22 @@ func _physics_process(delta: float) -> void:
 		_finish_travel()
 
 
+func request_active(lowered: bool) -> bool:
+	if is_transitioning:
+		_reverse_after_travel = lowered != pending_lowered
+		return true
+	if lowered == is_lowered:
+		return true
+	return request_toggle()
+
+
 func request_toggle() -> bool:
 	if is_transitioning:
 		return false
 
 	is_transitioning = true
 	pending_lowered = not is_lowered
+	_reverse_after_travel = false
 	movement_target = (
 		travel_offset
 		if pending_lowered
@@ -131,6 +143,8 @@ func _finish_travel() -> void:
 	target_preview.visible = false
 	_apply_idle_visual()
 	toggled.emit(is_lowered)
+	if _reverse_after_travel:
+		request_toggle()
 
 
 func _apply_idle_visual() -> void:

@@ -129,9 +129,9 @@ func _test_pressure_contract() -> void:
 	_expect(
 		_same_string_set(
 			targets,
-			[CATALOG.TYPE_TOGGLE_PLATFORM, CATALOG.TYPE_TOGGLE_WALL]
+			[CATALOG.TYPE_TOGGLE_PLATFORM, CATALOG.TYPE_TOGGLE_WALL, CATALOG.TYPE_VERTICAL_PLATFORM]
 		),
-		"Pressure-target types must contain only toggle platforms and walls."
+		"Pressure targets must be toggle platforms, walls or lifts."
 	)
 	for category: LevelObjectCatalog.Category in [
 		CATALOG.Category.SUPPORT,
@@ -223,7 +223,12 @@ func _test_editor_and_canvas(data: Dictionary) -> void:
 
 func _test_size_inspector(editor: LevelEditor, data: Dictionary) -> void:
 	editor.draft.replace(data)
-	editor.draft.update_object("hinge", {"target_ids": ["bridge", "lift"]})
+	editor.draft.update_object("hinge", {"target_ids": ["bridge", "catapult"]})
+	editor.draft.update_object("floor", {"shoot_through": true})
+	editor.draft.update_object("gate", {"starts_active": false})
+	editor.draft.update_object(
+		"plate", {"target_ids": ["gate", "lift"], "active_while_pressed": true}
+	)
 	for object: Dictionary in data["objects"]:
 		editor._select_object(object.id)
 		await process_frame
@@ -266,9 +271,7 @@ func _test_resized_level(editor: LevelEditor) -> void:
 	_expect(is_instance_valid(arena) and arena.level_loaded, "Could not play resized level.")
 	if not is_instance_valid(arena) or not arena.level_loaded:
 		return
-	var hinge := arena.get_level_object("hinge") as Hinge
-	var targets := [arena.get_level_object("bridge"), arena.get_level_object("lift")]
-	_expect(hinge.targets == targets, "Resizing lost hinge targets.")
+	_test_resized_mechanisms(arena)
 	for object: Dictionary in decoded.data.objects:
 		var node := arena.get_level_object(object.id)
 		var path := "CollisionShape2D"
@@ -280,6 +283,19 @@ func _test_resized_level(editor: LevelEditor) -> void:
 		var bounds := shape.shape.get_rect()
 		_expect(bounds.size.is_equal_approx(Vector2(31, 17)), "Wrong collider for " + object.type)
 	editor._stop_playtest()
+
+
+func _test_resized_mechanisms(arena: LevelRuntimeArena) -> void:
+	var hinge := arena.get_level_object("hinge") as Hinge
+	var mechanisms := [arena.get_level_object("bridge"), arena.get_level_object("catapult")]
+	_expect(hinge.targets == mechanisms, "Resizing lost hinge targets.")
+	var plate := arena.get_level_object("plate") as PressurePlate
+	var targets := [arena.get_level_object("gate"), arena.get_level_object("lift")]
+	_expect(plate.targets == targets, "Resizing lost plate targets.")
+	var floor := arena.get_level_object("floor") as LevelSolidRect
+	_expect(
+		floor.collision_layer == LevelSolidRect.GRATE_LAYER, "Resizing changed grate collision."
+	)
 
 
 func _test_invalid_dimensions() -> void:

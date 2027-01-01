@@ -115,7 +115,8 @@ func _test_enemy_contact_hazards() -> void:
 			and contact_hazard.monitoring
 			and not contact_hazard.monitorable
 			and enemy.collision_layer == 4
-			and enemy.collision_mask == 1
+			and enemy.collision_mask == 17
+			and enemy.get_node("EdgeProbe").collision_mask == enemy.collision_mask
 			and body_shape.size.is_equal_approx(fixture["size"])
 			and contact_shape.size.is_equal_approx(body_shape.size),
 			"%s contact hazard changed established collision geometry." % label

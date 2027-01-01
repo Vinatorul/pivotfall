@@ -39,13 +39,14 @@ func _test_catalog_contract() -> void:
 		),
 		"Catalog did not classify pressure_plate as a supported rect."
 	)
-	var targets: Array[String] = CATALOG.category_types(
-		CATALOG.Category.PRESSURE_TARGET
-	)
+	var targets: Array[String] = CATALOG.category_types(CATALOG.Category.PRESSURE_TARGET)
 	_expect(
-		targets.has(CATALOG.TYPE_TOGGLE_PLATFORM)
-		and targets.has(CATALOG.TYPE_TOGGLE_WALL)
-		and targets.size() == 2,
+		(
+			targets.has(CATALOG.TYPE_TOGGLE_PLATFORM)
+			and targets.has(CATALOG.TYPE_TOGGLE_WALL)
+			and targets.has(CATALOG.TYPE_VERTICAL_PLATFORM)
+			and targets.size() == 3
+		),
 		"Pressure-target category drifted: %s" % [targets]
 	)
 	for category: LevelObjectCatalog.Category in [
@@ -110,10 +111,16 @@ func _test_schema_links() -> void:
 	_expect_invalid(self_target, "must not target itself", "self target")
 	var incompatible := _fixture()
 	_object_by_id(incompatible, "plate")["target_id"] = "floor"
-	_expect_invalid(incompatible, "must be a toggle platform or wall", "solid target")
+	_expect_invalid(incompatible, "must be a toggle platform, wall or lift", "solid target")
 	var wrong_initial := _fixture()
 	_object_by_id(wrong_initial, "bridge")["starts_active"] = true
 	_expect_invalid(wrong_initial, "unpressed state", "wrong target initial state")
+	var inverted := _fixture()
+	inverted["objects"].append({"id": "lift", "type": "vertical_platform", "position": [800, 300]})
+	var plate := _object_by_id(inverted, "plate")
+	plate["target_id"] = "lift"
+	plate["active_while_pressed"] = false
+	_expect_invalid(inverted, "active_while_pressed must be true", "inverted lift")
 	_test_controller_conflicts()
 
 

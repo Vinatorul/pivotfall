@@ -9,8 +9,8 @@ const RELEASED_COLOR := Color(0.314, 0.745, 0.698, 1.0)
 const PRESSED_COLOR := Color(1.0, 0.82, 0.49, 1.0)
 const OUTLINE_COLOR := Color(0.439, 0.827, 0.816, 0.9)
 
-var targets: Array[TogglePlatform] = []
-var target: TogglePlatform:
+var targets: Array[Node] = []
+var target: Node:
 	get:
 		return targets.front() if not targets.is_empty() else null
 	set(value):
@@ -35,11 +35,11 @@ func configure(rect: Rect2, active: bool) -> void:
 	active_while_pressed = active
 
 
-func configure_target(target_node: TogglePlatform) -> void:
+func configure_target(target_node: Node) -> void:
 	configure_targets([target_node])
 
 
-func configure_targets(target_nodes: Array[TogglePlatform]) -> void:
+func configure_targets(target_nodes: Array[Node]) -> void:
 	targets.assign(target_nodes)
 	if is_inside_tree():
 		_sync_targets_when_ready()
@@ -58,7 +58,7 @@ func _ready() -> void:
 
 
 func _sync_targets_when_ready() -> void:
-	for node: TogglePlatform in targets:
+	for node: Node in targets:
 		if not is_instance_valid(node):
 			continue
 		if node.is_node_ready():
@@ -111,11 +111,11 @@ func _set_pressed(pressed: bool) -> void:
 	pressed_changed.emit(is_pressed)
 
 
-func _request_target_state(node: TogglePlatform) -> void:
+func _request_target_state(node: Node) -> void:
 	if not node.is_inside_tree():
 		return
 	var desired := active_while_pressed if is_pressed else not active_while_pressed
-	node.request_active(desired)
+	node.call("request_active", desired)
 
 
 func _is_valid_occupant(body: Node2D) -> bool:
