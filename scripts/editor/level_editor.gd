@@ -1140,7 +1140,8 @@ func _refresh_inspector_hint() -> void:
 	if selected.get("type", "") == TOOL_LIFT:
 		inspector_hint.text = (
 			"СТАРТУЕТ СВЕРХУ / ХОД ВНИЗ 136 PX\n"
-			+ "Выделение показывает коридор и нижнюю остановку."
+			+ "Выделение показывает коридор и нижнюю остановку.\n"
+			+ "Инструментом K можно поставить шипы прямо на лифт."
 		)
 		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
 		return
@@ -1154,7 +1155,8 @@ func _refresh_inspector_hint() -> void:
 	if selected.get("type", "") == TOOL_SPIKE_TRAP:
 		inspector_hint.text = (
 			"СМЕРТЕЛЬНАЯ ЛОВУШКА\n"
-			+ "Не является опорой и не блокирует выстрелы."
+			+ "Не является опорой и не блокирует выстрелы.\n"
+			+ "Q — перетащить шипы на лифт. Если полоса шире лифта, она станет короче."
 		)
 		inspector_hint.modulate = Color(0.961, 0.306, 0.267)
 		return
