@@ -476,7 +476,7 @@ func _test_validation_and_recovery() -> void:
 	progress_store.clear_progress()
 	_write_json(
 		_progress_path(),
-		_progress_data("tower_assault", "tower_assault", true)
+		_progress_data("smb_v1", "smb_v1", true)
 	)
 	var completed_current_final := progress_store.load_progress(
 		campaign_entries
@@ -484,7 +484,7 @@ func _test_validation_and_recovery() -> void:
 	_expect(
 		bool(completed_current_final["ok"])
 		and completed_current_final["data"]
-		== _progress_data("tower_assault", "tower_assault", true)
+		== _progress_data("smb_v1", "smb_v1", true)
 		and completed_current_final["warnings"].is_empty(),
 		"Completed current final progress was incorrectly migrated."
 	)

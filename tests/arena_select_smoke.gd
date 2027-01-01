@@ -12,7 +12,7 @@ const MAIN_MENU_SCENE := preload(
 const ARENA_SELECT_PATH := "res://scenes/arena_select.tscn"
 const MAIN_MENU_PATH := "res://scenes/main_menu.tscn"
 const CAMPAIGN_PATH := "res://scenes/campaign_runner.tscn"
-const EXPECTED_ARENA_COUNT := 16
+const EXPECTED_ARENA_COUNT := 17
 
 var failures: Array[String] = []
 var progress_store: CampaignProgressStore
@@ -79,8 +79,8 @@ func _run() -> void:
 	_expect(
 		campaign_entries.size() == EXPECTED_ARENA_COUNT
 		and str(campaign_entries[-1].get("id", ""))
-		== "tower_assault",
-		"Arena Select manifest did not expose Arena 16 / Штурм as the final entry."
+		== "smb_v1",
+		"Arena Select manifest did not expose Arena 17 / Стейк с овощами as the final entry."
 	)
 
 	var started := progress_store.begin_new_game(campaign_entries)
@@ -280,13 +280,13 @@ func _test_completed_final_replay(selector: Node) -> void:
 		is_instance_valid(final_replay)
 		and final_replay is CampaignRunner
 		and (final_replay as CampaignRunner).get_current_level_id()
-		== "tower_assault"
+		== "smb_v1"
 		and (final_replay as CampaignRunner).is_replay_mode()
 		and not (final_replay as CampaignRunner).is_tracking_progress()
 		and FileAccess.get_file_as_bytes(
 			progress_store.get_storage_path()
 		) == completed_bytes,
-		"Arena 16 replay changed completed campaign progress."
+		"Arena 17 replay changed completed campaign progress."
 	)
 
 
