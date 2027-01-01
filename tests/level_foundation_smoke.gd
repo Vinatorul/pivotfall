@@ -34,6 +34,7 @@ func _run() -> void:
 	await _test_real_attack_clears_level()
 	await _test_player_fall_reloads_level()
 	await _test_manual_restart()
+	await _test_standalone_pause()
 
 	if failures.is_empty():
 		print("LEVEL_FOUNDATION_SMOKE_OK")
@@ -381,6 +382,21 @@ func _test_manual_restart() -> void:
 		"Physical R did not reload the data-driven scene."
 	)
 	await _cleanup_current_scene()
+
+
+func _test_standalone_pause() -> void:
+	var arena := await _create_runtime() as LevelRuntimeArena
+	var selector := root.get_node("DebugLevelSelector")
+	await _press_physical_key(KEY_P)
+	_expect(paused and not arena.is_local_pause_open(), "P opened a menu or failed to pause.")
+	await _press_physical_key(KEY_F1)
+	_expect(not selector.menu.visible, "F1 opened the level selector over a paused arena.")
+	await _press_physical_key(KEY_P)
+	_expect(not paused, "P did not resume the standalone arena.")
+	await _press_physical_key(KEY_ESCAPE)
+	_expect(paused and arena.is_local_pause_open(), "Esc did not open the pause menu after P.")
+	await _cleanup_current_scene()
+	_expect(not paused, "Removing a paused arena left the scene tree paused.")
 
 
 func _create_runtime(processing_enabled := true) -> Node:

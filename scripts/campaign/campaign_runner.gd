@@ -228,11 +228,7 @@ func _input(event: InputEvent) -> void:
 
 func open_level_by_id(level_id: String) -> bool:
 	var target_index := _entry_index_by_id(level_id)
-	if (
-		target_index < 0
-		or transitioning
-		or pause_menu.is_open()
-	):
+	if target_index < 0 or transitioning or phase == Phase.PAUSED:
 		return false
 
 	var was_replay_mode := _replay_mode
@@ -307,15 +303,7 @@ func restart_campaign() -> bool:
 	return true
 
 
-func open_pause_menu() -> bool:
-	return _open_menu(false)
-
-
-func open_help_menu() -> bool:
-	return _open_menu(true)
-
-
-func _open_menu(show_help: bool) -> bool:
+func open_pause_menu(mode: CampaignPauseMenu.Mode = CampaignPauseMenu.Mode.MENU) -> bool:
 	if (
 		phase != Phase.PLAYING
 		or transitioning
@@ -330,7 +318,7 @@ func _open_menu(show_help: bool) -> bool:
 		current_runtime.get_help_text(),
 		mobile_controls.is_active(),
 		false,
-		show_help
+		mode
 	)
 	if opened:
 		phase = Phase.PAUSED
@@ -342,10 +330,9 @@ func _open_menu(show_help: bool) -> bool:
 
 
 func resume_from_pause() -> bool:
-	if phase != Phase.PAUSED or not pause_menu.is_open():
+	if phase != Phase.PAUSED or not pause_menu.close_menu():
 		return false
 
-	pause_menu.close_menu()
 	phase = Phase.PLAYING
 	_resume_gameplay()
 	return true
@@ -367,8 +354,7 @@ func restart_current_level() -> bool:
 	):
 		return false
 
-	if pause_menu.is_open():
-		pause_menu.close_menu()
+	pause_menu.close_menu()
 	_set_debug_selector_suppressed(false)
 	_replace_runtime(current_level_index, false)
 	return true
@@ -395,9 +381,8 @@ func _return_to_scene(scene_path: String, description: String) -> bool:
 		return false
 
 	var previous_phase := phase
-	var pause_was_open := pause_menu.is_open()
-	if pause_was_open:
-		pause_menu.close_menu()
+	var previous_mode := pause_menu.mode
+	pause_menu.close_menu()
 	_set_runtime_active(false)
 
 	transitioning = true
@@ -412,10 +397,13 @@ func _return_to_scene(scene_path: String, description: String) -> bool:
 
 	transitioning = false
 	phase = previous_phase
-	if pause_was_open:
+	if previous_phase == Phase.PAUSED:
 		pause_menu.open_menu(
-			_pause_arena_text(), current_runtime.get_help_text(),
-			DisplayServer.is_touchscreen_available(), false, pause_menu.is_help_view()
+			_pause_arena_text(),
+			current_runtime.get_help_text(),
+			DisplayServer.is_touchscreen_available(),
+			false,
+			previous_mode
 		)
 	elif previous_phase == Phase.PLAYING:
 		_set_runtime_active(true)
@@ -535,7 +523,6 @@ func _spawn_runtime(
 	current_runtime = runtime
 	runtime_host.add_child(runtime)
 	runtime.pause_requested.connect(open_pause_menu)
-	runtime.help_requested.connect(open_help_menu)
 	if runtime.level_loaded:
 		if _is_completion_final_index(index):
 			runtime.clear_message = (

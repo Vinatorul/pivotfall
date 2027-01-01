@@ -976,6 +976,7 @@ func _test_editor_workflow() -> void:
 		and editor.playtest_runtime.embedded_mode,
 		"Embedded runtime did not load the immutable snapshot."
 	)
+	await _test_playtest_pause(editor)
 	await _test_playtest_help(editor)
 	var initial_runtime_toggle := (
 		editor.playtest_runtime.get_level_object(toggle_id)
@@ -1118,6 +1119,7 @@ func _test_editor_workflow() -> void:
 	)
 
 	await _test_pause_return_to_editor(editor)
+	await _test_escape_from_paused_playtest(editor)
 	editor.draft.set_root_value("title", "DIRTY EXIT CHECK")
 	editor.call("_select_object", "")
 	editor.call("_request_return_to_game")
@@ -1156,6 +1158,19 @@ func _test_editor_workflow() -> void:
 			!= "res://scenes/main_menu.tscn"
 		),
 		"Game button did not restore the source scene and selector context."
+	)
+
+
+func _test_playtest_pause(editor: LevelEditor) -> void:
+	var runtime := editor.playtest_runtime
+	await _press_physical_key(KEY_P)
+	_expect(paused and not runtime.local_pause_menu.visible, "P did not pause the playtest.")
+	await _press_physical_key(KEY_P)
+	for _frame in 3:
+		await physics_frame
+	_expect(
+		not paused and editor.playtest_runtime == runtime and runtime.can_process(),
+		"P did not resume the same playtest."
 	)
 
 
@@ -1218,6 +1233,21 @@ func _test_pause_return_to_editor(editor: LevelEditor) -> void:
 	)
 
 	root.size = previous_size
+
+
+func _test_escape_from_paused_playtest(editor: LevelEditor) -> void:
+	await _press_physical_key(KEY_F5)
+	await _press_physical_key(KEY_P)
+	_expect(paused, "P did not pause the reopened playtest.")
+	await _press_physical_key(KEY_ESCAPE)
+	_expect(
+		(
+			not paused
+			and not is_instance_valid(editor.playtest_runtime)
+			and editor.editor_view.visible
+		),
+		"Esc did not leave the paused playtest."
+	)
 
 
 func _expect_editor_pause(runtime: LevelRuntimeArena) -> void:
