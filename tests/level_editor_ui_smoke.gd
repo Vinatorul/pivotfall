@@ -24,6 +24,7 @@ func _run() -> void:
 	current_scene = editor
 	await process_frame
 	await _test_layout(editor)
+	await _test_wall_palette(editor)
 	await _test_panel_state(editor)
 	await _test_metadata(editor)
 	await _test_inspector_fields(editor)
@@ -60,6 +61,35 @@ func _test_layout(editor: LevelEditor) -> void:
 		editor.help_button, editor.exit_button, editor.validation_chip]:
 		_expect(button.is_visible_in_tree() and screen.encloses(button.get_global_rect()),
 			"A primary command is hidden or outside the 960x540 screen: %s" % button.name)
+
+
+func _test_wall_palette(editor: LevelEditor) -> void:
+	var original := editor.draft.to_dictionary()
+	var buttons := [editor.one_way_button, editor.grate_button, editor.solid_button]
+	for button: Button in buttons:
+		button.pressed.emit()
+		await process_frame
+		_expect(button.button_pressed, "Inactive wall button: %s" % button.text)
+		var start := Vector2(220, 320)
+		var end := start if button == editor.one_way_button else start + Vector2(80, 40)
+		await _drag(editor, start, end)
+		var wall := editor.draft.find_object(editor.selected_id)
+		_expect(wall.get("type") == "solid_rect", "Wall preset changed the object type.")
+		_expect(wall.get("one_way") == (button == editor.one_way_button), "Wrong one-way flag.")
+		var grate := button == editor.grate_button
+		_expect(wall.get("shoot_through", false) == grate, "Wrong grate flag.")
+		_expect(grate or not wall.has("shoot_through"), "Redundant grate flag.")
+		_expect(editor.validation_result.ok, "Cannot play a wall from the palette.")
+		_expect(editor.inspector_title.text == button.text.substr(3), "Wrong wall title.")
+		editor.call("_undo")
+		_expect(editor.draft.to_dictionary() == original, "Wall placement took multiple edits.")
+	await _press_key(KEY_U)
+	_expect(editor.one_way_button.button_pressed, "Missing shortcut for one-way platforms.")
+	await _press_key(KEY_G)
+	_expect(editor.grate_button.button_pressed, "Missing shortcut for grates.")
+	await _press_key(KEY_1)
+	_expect(editor.solid_button.button_pressed, "Solid shortcut did not reset the wall type.")
+	await _press_key(KEY_Q)
 
 
 func _test_panel_state(editor: LevelEditor) -> void:

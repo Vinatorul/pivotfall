@@ -24,9 +24,12 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_schema_and_round_trip()
 	_test_lift_spike_bounds()
+	_test_resized_support()
 	await _test_spikes_above_lift()
 	await _cleanup_current_scene()
 	await _test_resized_lift_spikes()
+	await _cleanup_current_scene()
+	await _test_spike_mechanisms()
 	await _cleanup_current_scene()
 	await _test_spike_surfaces()
 	await _cleanup_current_scene()
@@ -178,7 +181,6 @@ func _test_lift_spike_bounds() -> void:
 		[419, 230, 80, 20],
 		[421, 230, 80, 20],
 		[420, 231, 80, 20],
-		[420, 366, 80, 20],
 	]:
 		spikes["rect"] = rect
 		_expect_invalid_with(
@@ -290,6 +292,121 @@ func _test_resized_lift_spikes() -> void:
 			and lift.platform.get_node("CollisionShape2D").shape.get_rect().size == Vector2(114, 34)
 		),
 		"Resized lift and spike strip lost their attachment, offset, or collision sizes."
+	)
+
+
+func _test_resized_support() -> void:
+	var draft := LevelDraft.new()
+	var level := _make_level()
+	var objects: Array = level["objects"]
+	objects.append({"id": "step", "type": "solid_rect", "rect": [200, 200, 120, 20]})
+	objects.append({"id": "underside", "type": "spike_trap", "rect": [220, 220, 60, 20]})
+	draft.replace(level)
+	draft.update_object("step", {"rect": [200, 200, 121, 24]})
+	draft.update_object("step", {"rect": [200, 200, 120, 20]})
+	_expect(
+		draft.find_object("underside")["rect"] == [220, 220, 60, 20],
+		"Resizing a platform by one pixel and back shifted its spikes."
+	)
+	draft.update_object("step", {"rect": [320, 260, 31, 28]})
+	_expect(
+		draft.find_object("underside")["rect"] == [320, 288, 31, 20],
+		"Underside spikes should follow and fit a narrower surface."
+	)
+
+
+func _test_spike_mechanisms() -> void:
+	var level := _make_level()
+	var objects: Array = level["objects"]
+	objects.append({"id": "ceiling", "type": "spike_trap", "rect": [96, 32, 48, 20]})
+	objects.append({"id": "moving", "type": "spike_trap", "rect": [420, 271, 80, 20]})
+	objects.append({"id": "fixed", "type": "spike_trap", "rect": [420, 366, 80, 20]})
+	objects.append({"id": "swing", "type": "spike_trap", "rect": [240, 290, 60, 20]})
+	objects.append({"id": "bottom", "type": "spike_trap", "rect": [622, 262, 20, 20]})
+	objects.append({"id": "top", "type": "spike_trap", "rect": [700, 160, 50, 20]})
+	objects.append(
+		{"id": "lift", "type": "vertical_platform", "position": [460, 260], "size": [91, 21]}
+	)
+	objects.append({"id": "catapult", "type": "catapult_platform", "position": [180, 280]})
+	objects.append(
+		{"id": "wall", "type": "toggle_wall", "rect": [620, 150, 24, 112], "starts_active": false}
+	)
+	objects.append({"id": "bridge", "type": "toggle_platform", "rect": [700, 180, 120, 20]})
+	_object_by_id(level, "player_start")["position"] = [632, 291]
+	var arena := await _create_runtime(level)
+	if not is_instance_valid(arena):
+		return
+	await _check_toggled_strips(arena)
+	await _check_moving_strips(arena)
+	await _check_ceiling_hit(arena)
+
+
+func _check_toggled_strips(arena: LevelRuntimeArena) -> void:
+	var wall := arena.get_level_object("wall") as TogglePlatform
+	var bridge := arena.get_level_object("bridge") as TogglePlatform
+	var bottom := arena.get_level_object("bottom") as SpikeTrap
+	var top := arena.get_level_object("top") as SpikeTrap
+	var player := arena.get_level_object("player_start") as Player
+	await physics_frame
+	_expect(not player.is_defeated, "An inactive gate's spikes killed the player at spawn.")
+	player.global_position = Vector2(120, 450)
+	_expect(not bottom.visible and not bottom.monitoring, "Spikes on an inactive gate are live.")
+	_expect(top.visible and top.monitoring, "Spikes on an active bridge are missing.")
+	wall.request_toggle()
+	bridge.request_toggle()
+	for _frame in 30:
+		await physics_frame
+		if not wall.is_transitioning and not bridge.is_transitioning:
+			break
+	_expect(bottom.visible and bottom.monitoring, "Gate did not activate its spikes.")
+	_expect(not top.visible and not top.monitoring, "Hidden bridge left live spikes behind.")
+	_expect(bottom.global_position == Vector2(632, 272), "Gate moved the spikes.")
+	_expect(bottom.global_transform.y.is_equal_approx(Vector2.UP), "Gate spikes face upward.")
+
+
+func _check_moving_strips(arena: LevelRuntimeArena) -> void:
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	var catapult := arena.get_level_object("catapult") as RotatingPlatform
+	var moving := arena.get_level_object("moving") as SpikeTrap
+	var fixed := arena.get_level_object("fixed") as SpikeTrap
+	var swing := arena.get_level_object("swing") as SpikeTrap
+	lift.request_toggle()
+	catapult.request_toggle()
+	var followed := false
+	for _frame in 100:
+		await physics_frame
+		var pivot := catapult.visual_pivot
+		if absf(pivot.rotation) > 0.3:
+			followed = true
+			_expect(
+				(
+					swing.global_position.is_equal_approx(pivot.to_global(Vector2(90, 20)))
+					and swing.global_transform.y.is_equal_approx(-pivot.global_transform.y)
+				),
+				"Spikes did not rotate under the catapult."
+			)
+		if lift.is_lowered:
+			break
+	_expect(followed, "Catapult did not swing.")
+	_expect(moving.global_position == Vector2(460, 417), "Lift lost its underside spikes.")
+	_expect(fixed.global_position == Vector2(460, 376), "Lift picked up stationary spikes.")
+
+
+func _check_ceiling_hit(arena: LevelRuntimeArena) -> void:
+	var player := arena.get_level_object("player_start") as Player
+	player.global_position = Vector2(120, 65)
+	player.velocity = Vector2.ZERO
+	for _frame in 10:
+		await physics_frame
+		if player.is_defeated:
+			break
+	_expect(
+		(
+			player.is_defeated
+			and player.defeat_cause == Player.DefeatCause.HAZARD
+			and arena.impact_feedback.last_defeat_direction.is_equal_approx(Vector2.DOWN)
+		),
+		"Ceiling spikes should hit the player from above."
 	)
 
 

@@ -113,7 +113,7 @@ func _test_spike_snap() -> void:
 	var spikes := {"id": "spikes", "type": "spike_trap", "rect": placement}
 	var rect := LevelObjectCatalog.object_rect(spikes)
 	var deck := LevelObjectCatalog.object_rect(LIFT)
-	_expect(LevelObjectCatalog.spikes_on_lift(rect, deck), "Snapped spikes missed the lift.")
+	_expect(LevelObjectCatalog.spikes_on_surface(rect, deck), "Snapped spikes missed the lift.")
 	canvas.set_document({"objects": [LIFT, spikes]})
 	canvas.set_tool("select")
 	canvas.set_selected_id("lift")
