@@ -75,6 +75,10 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 
 	var next := _data.duplicate(true)
 	var object: Dictionary = next["objects"][index]
+	if values.has("target_ids"):
+		object.erase("target_id")
+	elif values.has("target_id"):
+		object.erase("target_ids")
 	for key: Variant in values:
 		if key in ["id", "type"]:
 			continue

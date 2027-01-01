@@ -382,23 +382,26 @@ func _make_level(level_id: String, title: String) -> Dictionary:
 
 
 func _append_shared_pressure_fixture(data: Dictionary) -> void:
-	data["objects"].append(
-		{
-			"id": "shared_bridge",
-			"type": "toggle_platform",
-			"rect": [600, 436, 120, 20],
-			"starts_active": false,
-		}
-	)
-	data["objects"].append(
-		{
-			"id": "shared_plate",
-			"type": "pressure_plate",
-			"rect": [420, 436, 80, 20],
-			"target_id": "shared_bridge",
-			"active_while_pressed": true,
-		}
-	)
+	var gate := {
+		"id": "shared_gate",
+		"type": "toggle_wall",
+		"rect": [740, 300, 20, 100],
+		"starts_active": false,
+	}
+	var bridge := {
+		"id": "shared_bridge",
+		"type": "toggle_platform",
+		"rect": [600, 436, 120, 20],
+		"starts_active": false,
+	}
+	var plate := {
+		"id": "shared_plate",
+		"type": "pressure_plate",
+		"rect": [420, 436, 80, 20],
+		"target_ids": ["shared_bridge", "shared_gate"],
+		"active_while_pressed": true,
+	}
+	data["objects"].append_array([gate, bridge, plate])
 
 
 func _has_object_type(data: Dictionary, object_type: String) -> bool:

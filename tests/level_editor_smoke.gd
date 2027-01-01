@@ -804,6 +804,7 @@ func _test_editor_workflow() -> void:
 	var pressure_fixture := await _test_pressure_plate_editor(editor)
 	var pressure_target_id := str(pressure_fixture.get("target_id", ""))
 	var pressure_plate_id := str(pressure_fixture.get("plate_id", ""))
+	await _test_extra_targets(editor, hinge_id, pressure_plate_id)
 
 	temporary_editor_level_id = (
 		"editor_ui_smoke_%d" % Time.get_ticks_usec()
@@ -844,6 +845,12 @@ func _test_editor_workflow() -> void:
 		editor.draft.to_dictionary()["title"] == "EDITOR UI SAVE"
 		and not editor.draft.is_dirty(),
 		"Confirmed Load did not restore the saved user level."
+	)
+	_expect(
+		editor.draft.find_object(hinge_id).get("target_ids") == [toggle_id, "extra_gate"]
+		and editor.draft.find_object(pressure_plate_id).get("target_ids")
+		== [pressure_target_id, "extra_bridge"],
+		"Save and Load did not preserve all hinge and plate links."
 	)
 
 	var patrol: Dictionary = (
@@ -1380,6 +1387,85 @@ func _test_pressure_editing(editor: LevelEditor, plate_id: String) -> void:
 		bool(editor.validation_result.get("ok", false)),
 		"Deleting the unlinked pressure duplicate did not restore validity."
 	)
+
+
+func _test_extra_targets(editor: LevelEditor, hinge_id: String, plate_id: String) -> void:
+	editor.draft.add_object(
+		{"id": "extra_gate", "type": "toggle_wall", "rect": [840, 180, 20, 100]}
+	)
+	var bridge := {
+		"id": "extra_bridge",
+		"type": "toggle_platform",
+		"rect": [200, 180, 100, 20],
+		"starts_active": false,
+	}
+	editor.draft.add_object(bridge)
+	await _add_hinge_target_on_canvas(editor, hinge_id)
+	editor.call("_select_object", plate_id)
+	await process_frame
+	var add := _find_property_editor(editor, "+ ЦЕЛЬ") as OptionButton
+	if not _require(is_instance_valid(add), "Plate inspector has no add target row."):
+		return
+	for index in add.item_count:
+		if add.get_item_metadata(index) == "extra_bridge":
+			add.item_selected.emit(index)
+			break
+	await process_frame
+	await _test_remove_target(editor, plate_id)
+
+
+func _add_hinge_target_on_canvas(editor: LevelEditor, hinge_id: String) -> void:
+	editor.call("_select_object", hinge_id)
+	await process_frame
+	var add := _find_property_editor(editor, "+ ЦЕЛЬ") as OptionButton
+	if not _require(is_instance_valid(add), "Hinge inspector has no add target row."):
+		return
+	var choose := add.get_parent().get_child(2) as Button
+	choose.pressed.emit()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = _canvas_point(editor, Vector2(480, 310))
+	editor.canvas.call("_gui_input", click)
+	_expect(editor.linking_hinge_id == hinge_id, "Duplicate target ended field selection.")
+	click.position = _canvas_point(editor, Vector2(850, 220))
+	editor.canvas.call("_gui_input", click)
+	await process_frame
+	var hinge := editor.draft.find_object(hinge_id)
+	_expect(
+		not hinge.has("target_id") and hinge.get("target_ids", []).size() == 2,
+		"Canvas did not append exactly one target to the hinge."
+	)
+	editor.call("_begin_link_mode", hinge_id, "hinge", 1)
+	editor.call("_undo")
+	_expect(editor.linking_hinge_id.is_empty(), "Undo left a removed link in selection mode.")
+	editor.call("_redo")
+
+
+func _test_remove_target(editor: LevelEditor, plate_id: String) -> void:
+	var plate := editor.draft.find_object(plate_id)
+	var second := _find_property_editor(editor, "ЦЕЛЬ 2") as OptionButton
+	if not _require(is_instance_valid(second), "Plate did not show both links."):
+		return
+	second.item_selected.emit(0)
+	var remaining := editor.draft.find_object(plate_id)
+	_expect(
+		remaining.get("target_id") == plate["target_ids"][0] and not remaining.has("target_ids"),
+		"Removing one link did not restore the single-target format."
+	)
+	editor.call("_undo")
+	_expect(editor.draft.find_object(plate_id) == plate, "Undo did not restore both links.")
+	editor.call("_redo")
+	_expect(editor.draft.find_object(plate_id) == remaining, "Redo did not remove one link.")
+	editor.call("_undo")
+	editor.call("_duplicate_selected")
+	var copy := editor.draft.find_object(editor.selected_id)
+	_expect(
+		not copy.has("target_ids") and copy.get("target_id") == "",
+		"Duplicated plate retained its targets."
+	)
+	editor.call("_undo")
+	await process_frame
 
 
 func _canvas_point(editor: LevelEditor, point: Vector2) -> Vector2:
