@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_builtin_and_schema()
 	await _test_custom_shove()
 	await _test_builder_order_and_real_shove()
+	await _test_dodged_lunge_hits_patrol()
 	await _test_arena_03_real_clear()
 	await _test_editor_vertical_slice()
 
@@ -287,6 +288,60 @@ func _test_builder_order_and_real_shove() -> void:
 		)
 	)
 	await _cleanup_current_scene()
+
+
+func _test_dodged_lunge_hits_patrol() -> void:
+	var data := _make_continuous_floor_level()
+	_object_by_id(data, "player_start")["position"] = [390, 450]
+	data["objects"].append(
+		{"id": "patrol", "type": "patrol_enemy", "position": [480, 450], "speed": 0}
+	)
+	var arena := await _create_embedded_runtime(data)
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Could not load the shove and patrol fixture.")
+		await _cleanup_current_scene()
+		return
+	var enemy := arena.get_level_object("shove_1") as ShoveEnemy
+	var patrol := arena.get_level_object("patrol") as PatrolEnemy
+	var player := arena.get_level_object("player_start") as Player
+	for _frame in 90:
+		await physics_frame
+		if enemy.state == ShoveEnemy.State.LUNGE:
+			break
+	_expect(enemy.state == ShoveEnemy.State.LUNGE, "The shove enemy did not lunge.")
+	await _press_physical_key(KEY_W)
+	for _frame in 30:
+		await physics_frame
+		if enemy.state == ShoveEnemy.State.RECOVERY:
+			break
+	_expect(patrol.position.x < player.position.x, "The patrol did not fly past the player.")
+	await _check_counterattack(enemy, player)
+	await _cleanup_current_scene()
+
+
+func _check_counterattack(enemy: ShoveEnemy, player: Player) -> void:
+	_expect(
+		enemy.state == ShoveEnemy.State.RECOVERY and not enemy.attack_area.monitoring,
+		"The shove enemy did not stop attacking after missing the player."
+	)
+	for _frame in 30:
+		await physics_frame
+		if player.is_on_floor():
+			break
+	_expect(
+		(
+			not player.is_defeated
+			and player.is_on_floor()
+			and enemy.state == ShoveEnemy.State.RECOVERY
+		),
+		"The player could not land safely during shove recovery."
+	)
+	await _press_physical_key(KEY_X)
+	await physics_frame
+	_expect(
+		enemy.state == ShoveEnemy.State.KNOCKBACK and enemy.velocity.x > 0.0,
+		"The player's counterattack did not push the recovering enemy back."
+	)
 
 
 func _test_arena_03_real_clear() -> void:

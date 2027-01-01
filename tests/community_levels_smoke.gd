@@ -311,8 +311,112 @@ func _test_level(expected: Dictionary) -> void:
 			% [level_id, link[0], link[1]]
 		)
 
+	if runtime.level_loaded:
+		await _test_gameplay(runtime, level_id)
 	runtime.queue_free()
 	await runtime.tree_exited
+
+
+func _test_gameplay(arena: LevelRuntimeArena, level_id: String) -> void:
+	match level_id:
+		"jailbreak":
+			await _test_escape_bridge(arena)
+		"sniper_party":
+			await _test_shared_lift(arena)
+		"tower_assault":
+			await _test_tower_shot(arena)
+		"smb_v1":
+			await _test_bridge_release(arena)
+		_:
+			failures.append("Missing gameplay scenario for '%s'." % level_id)
+
+
+func _test_escape_bridge(arena: LevelRuntimeArena) -> void:
+	var player := arena.get_level_object("player_start") as Player
+	var bridge := arena.get_level_object("bridge") as TogglePlatform
+	_expect(not bridge.is_active, "Jailbreak started with the escape bridge enabled.")
+	Input.action_press("ui_right")
+	await _wait_until(func(): return player.position.x >= 220, "Player did not reach takeoff.")
+	player.jump_requested = true
+	await _wait_until(func(): return bridge.is_active, "The baited shot missed the hinge.")
+	Input.action_release("ui_right")
+	_expect(
+		not player.is_defeated and not bridge.collision_shape.disabled,
+		"The shot did not leave the player safe with a usable escape bridge."
+	)
+
+
+func _test_shared_lift(arena: LevelRuntimeArena) -> void:
+	var player := arena.get_level_object("player_start") as Player
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	var first := arena.get_level_object("hinge") as Hinge
+	var second := arena.get_level_object("hinge_2") as Hinge
+	for id in ["shooter", "shooter_2"]:
+		(arena.get_level_object(id) as ShooterEnemy).line_length = 0.0
+	player.attack_requested = true
+	await _wait_until(func(): return lift.is_moving, "The first hinge did not start the lift.")
+	second.receive_impulse(Vector2.RIGHT)
+	_expect(not first.is_ready and second.is_ready, "A busy lift locked the second hinge.")
+	await _wait_until(func(): return not lift.is_transitioning, "The lift never stopped.")
+	_expect(lift.is_lowered and first.is_ready, "The first hinge did not finish lowering the lift.")
+	player.global_position = lift.platform.global_position + Vector2(-24, -30)
+	player.attack_requested = true
+	await _wait_until(
+		func(): return not lift.is_lowered, "The second hinge did not raise the lift."
+	)
+	_expect(
+		second.is_ready and player.is_on_floor() and player.position.y < lift.position.y,
+		"The return trip left the passenger behind or the second hinge locked."
+	)
+
+
+func _test_tower_shot(arena: LevelRuntimeArena) -> void:
+	var shooter := arena.get_level_object("shooter") as ShooterEnemy
+	var shove := arena.get_level_object("shove") as ShoveEnemy
+	var patrol := arena.get_level_object("patrol") as PatrolEnemy
+	var hits: Array[Node] = []
+	shooter.shot_fired.connect(
+		func(shot: ShooterProjectile) -> void:
+			shot.impacted.connect(func(body: CollisionObject2D) -> void: hits.append(body))
+	)
+	await _wait_until(func(): return not hits.is_empty(), "No projectile hit the tower.")
+	_expect(
+		hits == [shove] and shove.velocity.x < 0, "The shot did not knock the shove enemy left."
+	)
+	await _wait_until(
+		func(): return shove.is_on_floor() and shove.position.x < 400,
+		"The shove enemy did not land on the player's side."
+	)
+	_expect(
+		(
+			patrol.is_on_floor()
+			and patrol.position.y < shove.position.y
+			and arena.enemies_remaining == 5
+		),
+		"The patrol fell off the tower or the shot removed an enemy."
+	)
+
+
+func _test_bridge_release(arena: LevelRuntimeArena) -> void:
+	var player := arena.get_level_object("player_start") as Player
+	var plate := arena.get_level_object("plate") as PressurePlate
+	var bridge := arena.get_level_object("bridge") as TogglePlatform
+	var start := player.position
+	_expect(bridge.is_active and not plate.is_pressed, "The final bridge did not start active.")
+	player.position = plate.position
+	await _wait_until(func(): return not bridge.is_active, "The plate did not disable the bridge.")
+	_expect(plate.is_pressed and bridge.collision_shape.disabled, "The bridge stayed solid.")
+	player.position = start
+	await _wait_until(func(): return bridge.is_active, "The released plate left the bridge off.")
+	_expect(not plate.is_pressed and not bridge.collision_shape.disabled, "The bridge stayed open.")
+
+
+func _wait_until(condition: Callable, message: String) -> void:
+	for _frame in 180:
+		await physics_frame
+		if condition.call():
+			return
+	failures.append(message)
 
 
 func _expect(condition: bool, message: String) -> void:
