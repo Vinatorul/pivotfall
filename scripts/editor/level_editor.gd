@@ -1107,6 +1107,13 @@ func _refresh_inspector_hint() -> void:
 		)
 		return
 	var selected := draft.find_object(selected_id)
+	if selected.get("type", "") == TOOL_SOLID:
+		inspector_hint.text = (
+			"GRATE — решётка пропускает только снаряды.\n"
+			+ "ONE WAY — можно запрыгнуть снизу. Снаряды не проходят."
+		)
+		inspector_hint.modulate = Color.WHITE
+		return
 	if selected.get("type", "") == TOOL_SHOVE:
 		var behavior_preset := _behavior_preset(selected)
 		var half_size: Vector2 = (
@@ -1138,7 +1145,7 @@ func _refresh_inspector_hint() -> void:
 			inspector_hint.text = (
 				"PRESET %s  /  ЛИНИЯ 900 PX\n"
 				% behavior_preset.to_upper()
-				+ "Пол и активные платформы блокируют выстрел."
+				+ "Линия прицела проходит сквозь решётки."
 			)
 			inspector_hint.modulate = Color(0.718, 0.376, 0.925)
 		return
@@ -2181,7 +2188,7 @@ func _add_rect_object_properties(object: Dictionary) -> void:
 		TOOL_SOLID:
 			_add_numeric_property("WIDTH", "rect:2", rect[2])
 			_add_numeric_property("HEIGHT", "rect:3", rect[3])
-			_add_collision_property(bool(object.get("one_way", false)))
+			_add_collision_property(object)
 		TOOL_SPIKE_TRAP:
 			_add_numeric_property("WIDTH", "rect:2", rect[2])
 			_add_readonly_property("HEIGHT", "20")
@@ -2344,28 +2351,26 @@ func _add_pressed_state_property(current: bool) -> void:
 	row.add_child(options)
 
 
-func _add_collision_property(current_one_way: bool) -> void:
+func _add_collision_property(object: Dictionary) -> void:
 	var target_id := selected_id
 	var row := _make_property_row("COLLISION")
 	var options := OptionButton.new()
 	options.add_item("SOLID")
-	options.set_item_metadata(0, false)
+	options.set_item_metadata(0, {"one_way": false, "shoot_through": false})
 	options.add_item("ONE WAY")
-	options.set_item_metadata(1, true)
-	options.select(1 if current_one_way else 0)
+	options.set_item_metadata(1, {"one_way": true, "shoot_through": false})
+	options.add_item("GRATE")
+	options.set_item_metadata(2, {"one_way": false, "shoot_through": true})
+	if object.get("one_way", false):
+		options.select(1)
+	elif object.get("shoot_through", false):
+		options.select(2)
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.item_selected.connect(
 		func(index: int) -> void:
 			if syncing_ui:
 				return
-			draft.update_object(
-				target_id,
-				{
-					"one_way": bool(
-						options.get_item_metadata(index)
-					)
-				}
-			)
+			draft.update_object(target_id, options.get_item_metadata(index))
 	)
 	row.add_child(options)
 

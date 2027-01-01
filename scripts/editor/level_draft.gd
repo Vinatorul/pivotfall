@@ -83,6 +83,8 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		if key in ["id", "type"]:
 			continue
 		object[key] = values[key]
+	if object.get("shoot_through") == false:
+		object.erase("shoot_through")
 	next["objects"][index] = object
 	return _apply(next)
 
