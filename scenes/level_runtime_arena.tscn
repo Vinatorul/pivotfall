@@ -198,7 +198,7 @@ theme_override_styles/normal = SubResource("StyleHudButton")
 theme_override_styles/hover = SubResource("StyleHudHover")
 theme_override_styles/pressed = SubResource("StyleHudHover")
 text = "II"
-tooltip_text = "Пауза · Esc"
+tooltip_text = "Меню паузы · Esc\nПауза без меню · P"
 
 [node name="Status" type="Label" parent="UI"]
 visible = false
