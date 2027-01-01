@@ -1045,7 +1045,7 @@ func _active_link_source_type() -> String:
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Сначала добавьте механизм на поле."
-	return "Сначала поставьте платформу или ворота для плиты."
+	return "Сначала нужна платформа, ворота или лифт."
 
 
 func _choose_link_target_notice(source_id: String, source_type: String) -> String:
@@ -1057,7 +1057,7 @@ func _choose_link_target_notice(source_id: String, source_type: String) -> Strin
 func _invalid_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Цель шарнира должна быть поддерживаемым механизмом."
-	return "Цель плиты должна быть платформой или воротами."
+	return "С плитой можно связать платформу, ворота или лифт."
 
 
 func _link_targets(source_type: String) -> Array[String]:
@@ -2212,6 +2212,14 @@ func _add_pressure_plate_properties(object: Dictionary, rect: Array) -> void:
 	_add_numeric_property("WIDTH", "rect:2", rect[2])
 	_add_readonly_property("HEIGHT", "20")
 	_add_link_properties(object)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(object)
+	var lifts := 0
+	for target_id in ids:
+		if draft.find_object(target_id).get("type") == TOOL_LIFT:
+			lifts += 1
+	if lifts > 0:
+		_add_readonly_property("ПРИ НАЖАТИИ", "ВНИЗ" if lifts == ids.size() else "ВКЛ / ВНИЗ")
+		return
 	_add_pressed_state_property(bool(object.get("active_while_pressed", true)))
 
 
@@ -2449,7 +2457,8 @@ func _populate_target_options(
 
 
 func _set_link_target(source_id: String, previous_id: String, target_id: String) -> void:
-	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(draft.find_object(source_id))
+	var source := draft.find_object(source_id)
+	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(source)
 	if target_id != previous_id and target_id in ids:
 		_set_notice("Эта цель уже выбрана.", true)
 		return
@@ -2460,7 +2469,13 @@ func _set_link_target(source_id: String, previous_id: String, target_id: String)
 		ids.append(target_id)
 	elif previous_id in ids:
 		ids[ids.find(previous_id)] = target_id
-	if not draft.update_object(source_id, LEVEL_OBJECT_CATALOG.link_fields(ids)):
+	var changes := LEVEL_OBJECT_CATALOG.link_fields(ids)
+	if (
+		source.get("type") == TOOL_PRESSURE_PLATE
+		and draft.find_object(target_id).get("type") == TOOL_LIFT
+	):
+		changes["active_while_pressed"] = true
+	if not draft.update_object(source_id, changes):
 		return
 	if target_id.is_empty():
 		_set_notice("Связь с «%s» удалена." % previous_id)

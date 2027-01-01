@@ -543,10 +543,10 @@ static func _resolve_pressure_link(
 	var source := objects_by_id.get(source_id) as PressurePlate
 	if not is_instance_valid(source):
 		return "Object '%s' is not a pressure plate during link resolution." % source_id
-	var targets: Array[TogglePlatform] = []
+	var targets: Array[Node] = []
 	for target_id in LEVEL_OBJECT_CATALOG.link_target_ids(definition):
-		var target := objects_by_id.get(target_id) as TogglePlatform
-		if not is_instance_valid(target):
+		var target := objects_by_id.get(target_id) as Node
+		if not (target is TogglePlatform or target is VerticalPlatform):
 			return (
 				"Pressure plate '%s' target '%s' is missing or incompatible."
 				% [source_id, target_id]

@@ -128,9 +128,9 @@ func _test_pressure_contract() -> void:
 	_expect(
 		_same_string_set(
 			targets,
-			[CATALOG.TYPE_TOGGLE_PLATFORM, CATALOG.TYPE_TOGGLE_WALL]
+			[CATALOG.TYPE_TOGGLE_PLATFORM, CATALOG.TYPE_TOGGLE_WALL, CATALOG.TYPE_VERTICAL_PLATFORM]
 		),
-		"Pressure-target types must contain only toggle platforms and walls."
+		"Pressure targets must be toggle platforms, walls or lifts."
 	)
 	for category: LevelObjectCatalog.Category in [
 		CATALOG.Category.SUPPORT,

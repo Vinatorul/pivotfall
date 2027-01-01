@@ -1328,7 +1328,7 @@ static func _validate_controller_target(
 		return
 	var requirement := "a supported mechanism"
 	if object["type"] == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-		requirement = "a toggle platform or wall"
+		requirement = "a toggle platform, wall or lift"
 	errors.append(
 		(
 			"%s '%s' target '%s' must be %s; got '%s'."
@@ -1369,6 +1369,12 @@ static func _validate_pressure_target_state(
 	target: Dictionary,
 	errors: Array[String]
 ) -> void:
+	if target["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		if not plate["active_while_pressed"]:
+			errors.append(
+				"Pressure plate '%s' active_while_pressed must be true for a lift." % plate["id"]
+			)
+		return
 	var expected := not bool(plate["active_while_pressed"])
 	if bool(target["starts_active"]) == expected:
 		return
