@@ -257,6 +257,15 @@ static func spikes_on_lift(spikes: Rect2, deck: Rect2) -> bool:
 	)
 
 
+static func moved_lift_spikes(spike: Dictionary, source: Rect2, target: Rect2) -> Array:
+	if not spikes_on_lift(object_rect(spike), source):
+		return []
+	var rect: Array = spike["rect"].duplicate()
+	rect[0] += roundi(target.get_center().x - source.get_center().x)
+	rect[1] = floori(target.position.y) - rect[3]
+	return rect
+
+
 static func _actor_types() -> Array[String]:
 	var result: Array[String] = []
 	for type_id: String in _ACTOR_HALF_EXTENTS:

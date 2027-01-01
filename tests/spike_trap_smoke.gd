@@ -24,6 +24,8 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_schema_and_round_trip()
 	_test_lift_spike_bounds()
+	await _test_spikes_above_lift()
+	await _cleanup_current_scene()
 	await _test_resized_lift_spikes()
 	await _cleanup_current_scene()
 	await _test_spike_surfaces()
@@ -166,10 +168,15 @@ func _test_lift_spike_bounds() -> void:
 			decoded["ok"] and _object_by_id(decoded["data"], "spikes") == spikes,
 			"Lift spikes changed during JSON round trip."
 		)
+	spikes["rect"] = [420, 229, 80, 20]
+	var gap := LEVEL_DATA_VALIDATOR.validate_and_normalize(level)
+	_expect(
+		gap["ok"] and _contains_text(gap["warnings"], "spike_trap 'spikes'"),
+		"A one-pixel gap should warn about stationary spikes without blocking play."
+	)
 	for rect: Array in [
 		[419, 230, 80, 20],
 		[421, 230, 80, 20],
-		[420, 229, 80, 20],
 		[420, 231, 80, 20],
 		[420, 366, 80, 20],
 	]:
@@ -177,6 +184,85 @@ func _test_lift_spike_bounds() -> void:
 		_expect_invalid_with(
 			level, "overlaps vertical_platform 'lift'", "misplaced spikes %s" % [rect]
 		)
+
+
+func _test_spikes_above_lift() -> void:
+	var editor := EDITOR_SCENE.instantiate() as LevelEditor
+	root.add_child(editor)
+	current_scene = editor
+	await process_frame
+	editor.call("_set_tool", "vertical_platform")
+	CANVAS_INPUT.drag(editor.canvas, Vector2(500, 340), Vector2(500, 340))
+	_draw_spikes(editor, Vector2(440, 280), Vector2(440, 280), [440, 280, 120, 20])
+	await _check_lift_attachment(editor, false)
+	editor.call("_set_tool", "select")
+	CANVAS_INPUT.drag(editor.canvas, Vector2(500, 290), Vector2(500, 340))
+	_expect(
+		editor.draft.find_object("spikes")["rect"] == [460, 310, 80, 20],
+		"Dropping wide spikes onto the lift must fit them to its deck between grid lines."
+	)
+	await _check_lift_attachment(editor, true)
+	_test_move_lift_with_spikes(editor)
+
+
+func _check_lift_attachment(editor: LevelEditor, attached: bool) -> void:
+	var warnings: Array = editor.validation_result["warnings"]
+	_expect(
+		_contains_text(warnings, "spike_trap 'spikes'") == (not attached),
+		"Only spikes above the lift should warn about passenger clearance."
+	)
+	if editor.test_button.disabled or editor.save_button.disabled or editor.export_button.disabled:
+		failures.append("Spikes above or on the lift blocked test, save or export.")
+		return
+	editor.call("_start_playtest")
+	await physics_frame
+	var arena := editor.playtest_runtime
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	var spikes := arena.get_level_object("spikes") as SpikeTrap
+	var start := Vector2(500, 320) if attached else Vector2(500, 290)
+	_expect(spikes.global_position == start, "Playtest changed the spike position.")
+	lift.request_toggle()
+	for _frame in 100:
+		await physics_frame
+		if lift.is_lowered:
+			break
+	var travel := LevelObjectCatalog.LIFT_TRAVEL if attached else 0.0
+	_expect(
+		lift.is_lowered and spikes.global_position == start + Vector2.DOWN * travel,
+		"Only spikes resting on the lift should follow it to the lower stop."
+	)
+	editor.call("_stop_playtest")
+	await process_frame
+
+
+func _test_move_lift_with_spikes(editor: LevelEditor) -> void:
+	CANVAS_INPUT.drag(editor.canvas, Vector2(500, 340), Vector2(540, 300))
+	_expect(
+		(
+			editor.draft.find_object("lift")["position"] == [540, 300]
+			and editor.draft.find_object("spikes")["rect"] == [500, 270, 80, 20]
+		),
+		"Dragging the lift must move the attached spikes."
+	)
+	editor.draft.undo()
+	_expect(
+		(
+			editor.draft.find_object("lift")["position"] == [500, 340]
+			and editor.draft.find_object("spikes")["rect"] == [460, 310, 80, 20]
+		),
+		"Undo should move the lift and spikes back together."
+	)
+	editor.draft.undo()
+	_expect(
+		editor.draft.find_object("spikes")["rect"] == [440, 280, 120, 20],
+		"Undo should restore the full width of the detached strip."
+	)
+	editor.draft.redo()
+	editor.draft.redo()
+	_expect(
+		editor.draft.find_object("spikes")["rect"] == [500, 270, 80, 20],
+		"Redo should restore the attached spikes on the moved lift."
+	)
 
 
 func _test_resized_lift_spikes() -> void:

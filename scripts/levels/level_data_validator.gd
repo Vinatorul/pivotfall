@@ -730,6 +730,7 @@ static func _collect_vertical_platform_warnings(
 		var lift: Dictionary = objects[lift_index]
 		if lift["type"] != OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			continue
+		var deck := OBJECT_CATALOG.object_rect(lift)
 		var clearance := _lift_clearance(lift, headroom)
 		if clearance.position.y < PLAYFIELD_TOP:
 			warnings.append(
@@ -740,15 +741,17 @@ static func _collect_vertical_platform_warnings(
 			)
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
-			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-				continue
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
 				continue
 			var other_rect := _mechanism_collision_rect(other, headroom)
-			if other_rect.has_area() and clearance.intersects(other_rect):
-				var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
-				message += " Passengers may get stuck."
-				warnings.append(message % [lift["id"], other["type"], other["id"]])
+			if not other_rect.has_area() or not clearance.intersects(other_rect):
+				continue
+			var spikes: bool = other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP
+			if spikes and OBJECT_CATALOG.spikes_on_lift(other_rect, deck):
+				continue
+			var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
+			message += " Passengers may hit the spikes." if spikes else " Passengers may get stuck."
+			warnings.append(message % [lift["id"], other["type"], other["id"]])
 
 
 static func _validate_spike_trap_placements(
@@ -765,7 +768,10 @@ static func _validate_spike_trap_placements(
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP and other_index <= spike_index:
 				continue
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-				if OBJECT_CATALOG.spikes_on_lift(spike_rect, OBJECT_CATALOG.object_rect(other)):
+				var deck := OBJECT_CATALOG.object_rect(other)
+				if spike_rect.end.y < floorf(deck.position.y):
+					continue
+				if OBJECT_CATALOG.spikes_on_lift(spike_rect, deck):
 					continue
 			if spike_rect.intersects(_mechanism_collision_rect(other, height)):
 				errors.append(

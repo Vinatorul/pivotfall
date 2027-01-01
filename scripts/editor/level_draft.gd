@@ -85,8 +85,21 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		object[key] = values[key]
 	if object.get("shoot_through") == false:
 		object.erase("shoot_through")
+	if object["type"] == LevelObjectCatalog.TYPE_VERTICAL_PLATFORM:
+		_move_lift_spikes(next["objects"], _data["objects"][index], object)
 	next["objects"][index] = object
 	return _apply(next)
+
+
+func _move_lift_spikes(objects: Array, previous: Dictionary, lift: Dictionary) -> void:
+	var source := LevelObjectCatalog.object_rect(previous)
+	var target := LevelObjectCatalog.object_rect(lift)
+	for object: Dictionary in objects:
+		if object["type"] != LevelObjectCatalog.TYPE_SPIKE_TRAP:
+			continue
+		var rect := LevelObjectCatalog.moved_lift_spikes(object, source, target)
+		if not rect.is_empty():
+			object["rect"] = rect
 
 
 func remove_object(object_id: String) -> bool:
