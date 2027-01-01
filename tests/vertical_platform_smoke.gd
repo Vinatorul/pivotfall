@@ -22,6 +22,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_builtin_schema_and_preview()
 	_test_corridor_validation()
+	_test_passenger_headroom()
+	_test_resized_passenger_headroom()
+	await _test_crossing_platform()
 	await _test_builder_forward_reference()
 	await _test_passenger_round_trip()
 	await _test_pressure_plate_lift()
@@ -167,7 +170,7 @@ func _test_builtin_schema_and_preview() -> void:
 	for invalid_position: Array in [
 		[71, 200],
 		[889, 200],
-		[460, 81],
+		[460, 41],
 		[460, 395],
 	]:
 		var invalid_bounds := _make_bounds_level(invalid_position)
@@ -180,7 +183,7 @@ func _test_builtin_schema_and_preview() -> void:
 	for valid_position: Array in [
 		[72, 200],
 		[888, 200],
-		[460, 82],
+		[460, 42],
 		[460, 394],
 	]:
 		var valid_bounds := _make_bounds_level(valid_position)
@@ -230,12 +233,55 @@ func _test_builtin_schema_and_preview() -> void:
 		).is_equal_approx(Rect2(420, 280, 80, 196))
 		and LevelEditorCanvas.clamp_vertical_platform_position(
 			Vector2(-100, -100)
-		).is_equal_approx(Vector2(72, 82))
+		).is_equal_approx(Vector2(72, 42))
 		and LevelEditorCanvas.clamp_vertical_platform_position(
 			Vector2(1000, 1000)
 		).is_equal_approx(Vector2(888, 394)),
 		"Lift editor geometry, travel distance, or clamp drifted."
 	)
+
+
+func _test_passenger_headroom() -> void:
+	for y in [42, 81, 82]:
+		_expect_clearance_warning(
+			_make_bounds_level([460, y]),
+			"lift below a low ceiling at Y=%d" % y,
+			["lift_1", "passenger clearance", "ceiling"]
+		)
+	_expect_valid(_make_bounds_level([460, 83]), "41 px below the ceiling")
+
+	var level := _make_bounds_level([460, 330])
+	var gate := {"id": "gate", "type": "toggle_wall"}
+	level["objects"].append(gate)
+	for gap in [20, 40]:
+		gate["rect"] = [450, 260 - gap, 20, 60]
+		_expect_clearance_warning(
+			level, "closed gate %d px above the lift" % gap, ["lift_1", "toggle_wall", "gate"]
+		)
+	gate["rect"] = [450, 219, 20, 60]
+	_expect_valid(level, "closed gate 41 px above the lift")
+
+
+func _test_resized_passenger_headroom() -> void:
+	var level := _make_bounds_level([460, 48])
+	var lift := _object_by_id(level, "lift_1")
+	lift["size"] = [114, 34]
+	_object_by_id(level, "player_start")["size"] = [31, 49]
+	_object_by_id(level, "shooter_1")["size"] = [43, 57]
+	_expect_invalid_with_fragments(level, "lift 1 px above the ceiling", ["lift_1", "playfield"])
+	for gap in [56, 57]:
+		lift["position"] = [460, 32 + 17 + gap]
+		_expect_clearance_warning(
+			level, "resized lift %d px below the ceiling" % gap, ["lift_1", "ceiling"]
+		)
+	lift["position"] = [460, 32 + 17 + 58]
+	_expect_valid(level, "resized lift with 1 px above the tallest passenger")
+	lift["position"] = [460, 330]
+	var gate := {"id": "gate", "type": "toggle_wall", "rect": [510, 236, 20, 20]}
+	level["objects"].append(gate)
+	_expect_clearance_warning(level, "gate above the widened deck", ["lift_1", "gate"])
+	gate["rect"] = [510, 235, 20, 20]
+	_expect_valid(level, "gate 1 px above the tallest passenger")
 
 
 func _test_corridor_validation() -> void:
@@ -247,7 +293,7 @@ func _test_corridor_validation() -> void:
 			"rect": [480, 270, 20, 20],
 		}
 	)
-	_expect_invalid_with_fragments(
+	_expect_clearance_warning(
 		overhead_overlap,
 		"solid clipping only the lift passenger clearance",
 		["clearance corridor", "low_ceiling"]
@@ -261,9 +307,10 @@ func _test_corridor_validation() -> void:
 			"rect": [480, 260, 20, 20],
 		}
 	)
-	_expect_valid(
+	_expect_clearance_warning(
 		upper_edge_touch,
-		"solid touching the passenger corridor's upper edge"
+		"solid touching the passenger corridor's upper edge",
+		["clearance corridor", "upper_edge"]
 	)
 
 	var side_edge_touch := _make_forward_reference_level()
@@ -300,7 +347,7 @@ func _test_corridor_validation() -> void:
 			"rect": [480, 475, 20, 20],
 		}
 	)
-	_expect_invalid_with_fragments(
+	_expect_clearance_warning(
 		lower_edge_overlap,
 		"solid crossing the travel corridor's lower edge",
 		["clearance corridor", "lower_overlap"]
@@ -315,7 +362,7 @@ func _test_corridor_validation() -> void:
 			"starts_active": false,
 		}
 	)
-	_expect_invalid_with_fragments(
+	_expect_clearance_warning(
 		inactive_toggle_overlap,
 		"inactive toggle clipping the lift passenger clearance",
 		["clearance corridor", "future_ceiling"]
@@ -329,7 +376,7 @@ func _test_corridor_validation() -> void:
 			"position": [440, 300],
 		}
 	)
-	_expect_invalid_with_fragments(
+	_expect_clearance_warning(
 		catapult_overlap,
 		"catapult rest body clipping the lift passenger clearance",
 		["clearance corridor", "catapult_2"]
@@ -343,7 +390,7 @@ func _test_corridor_validation() -> void:
 			"position": [480, 330],
 		}
 	)
-	_expect_invalid_with_fragments(
+	_expect_clearance_warning(
 		second_lift_overlap,
 		"overlapping vertical platform clearance corridors",
 		["clearance corridor", "lift_1", "lift_2"]
@@ -399,6 +446,49 @@ func _test_corridor_validation() -> void:
 		"actor overlapping the lift's initial body",
 		["player_start", "vertical_platform", "lift_1"]
 	)
+
+
+func _test_crossing_platform() -> void:
+	var data := _make_forward_reference_level()
+	_object_by_id(data, "player_start")["position"] = [480, 300]
+	data["objects"].append({"id": "crossing", "type": "solid_rect", "rect": [380, 380, 160, 20]})
+	_check_crossing_preview(data)
+	var arena := await _create_embedded_runtime(data)
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Could not load a lift crossing a solid platform.")
+		await _cleanup_current_scene()
+		return
+	var lift := arena.get_level_object("lift_1") as VerticalPlatform
+	var player := arena.get_level_object("player_start") as Player
+	var shooter := arena.get_level_object("shooter_1") as ShooterEnemy
+	shooter.line_length = 0.0
+	for _frame in range(60):
+		await physics_frame
+	lift.request_toggle()
+	_expect(await _wait_for_lift(lift, true), "Lift stopped at the crossing.")
+	_expect(
+		absf(player.position.y - 360.0) < 1.5 and absf(shooter.position.y - 361.0) < 1.5,
+		"Passengers did not land on the crossing platform."
+	)
+	lift.request_toggle()
+	_expect(await _wait_for_lift(lift, false), "Lift did not return through the crossing.")
+	await physics_frame
+	_expect(absf(player.position.y - 300.0) < 1.5, "Lift did not pick the player back up.")
+	_expect(absf(shooter.position.y - 301.0) < 1.5, "Lift did not pick the shooter back up.")
+	await _cleanup_current_scene()
+
+
+func _check_crossing_preview(data: Dictionary) -> void:
+	var canvas := LevelEditorCanvas.new()
+	canvas.set_document(data)
+	var blockers := canvas._vertical_platform_destination_blockers(Vector2(460, 330), "lift_1")
+	var shooter := _object_by_id(data, "shooter_1")
+	var destination := canvas._vertical_platform_passenger_destination(shooter, blockers)
+	_expect(
+		destination.is_equal_approx(Vector2(439, 361)),
+		"Lift preview placed the shooter below the crossing platform."
+	)
+	canvas.free()
 
 
 func _test_builder_forward_reference() -> void:
@@ -828,16 +918,16 @@ func _test_editor_vertical_slice() -> void:
 		preview_passengers,
 		"shooter_1"
 	)
-	var shooter_destination: Vector2 = editor.canvas.call(
-		"_vertical_platform_passenger_destination",
-		preview_shooter,
-		Vector2(460, 330)
-	)
 	var destination_blockers := editor.canvas.call(
 		"_vertical_platform_destination_blockers",
 		Vector2(460, 330),
 		"lift_1"
 	) as Array[Dictionary]
+	var shooter_destination: Vector2 = editor.canvas.call(
+		"_vertical_platform_passenger_destination",
+		preview_shooter,
+		destination_blockers
+	)
 	var destination_lift_blocker := _dictionary_by_id(
 		destination_blockers,
 		"lift_1"
@@ -1380,10 +1470,26 @@ func _expect_valid(data: Dictionary, label: String) -> void:
 		LEVEL_DATA_VALIDATOR.validate_and_normalize(data)
 	)
 	_expect(
-		bool(result["ok"]),
-		"Validator rejected %s: %s."
-		% [label, str(result["errors"])]
+		bool(result["ok"]) and not _contains_text(result["warnings"], "clearance"),
+		"Unexpected validation result for %s: %s." % [label, result]
 	)
+
+
+func _expect_clearance_warning(data: Dictionary, label: String, fragments: Array[String]) -> void:
+	var result := LEVEL_DATA_VALIDATOR.validate_and_normalize(data)
+	var clearance_warnings: Array[String] = []
+	for warning: String in result["warnings"]:
+		if "clearance" in warning:
+			clearance_warnings.append(warning)
+	_expect(
+		bool(result["ok"]) and result["errors"].is_empty() and clearance_warnings.size() == 1,
+		"Expected one non-blocking clearance warning for %s: %s." % [label, result]
+	)
+	for fragment: String in fragments:
+		_expect(
+			_contains_text(clearance_warnings, fragment),
+			"Missing %s in clearance warning for %s." % [fragment, label]
+		)
 
 
 func _expect_invalid(data: Dictionary, label: String) -> void:

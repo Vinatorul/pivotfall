@@ -389,9 +389,7 @@ func _begin_rect_placement(
 
 func _place_point_tool(logical_position: Vector2) -> void:
 	var snapped_position := _snap_logical_point(logical_position, false)
-	snapped_position = clamp_point_position(
-		snapped_position, {"type": _tool}, LEVEL_OBJECT_CATALOG.passenger_height(_objects())
-	)
+	snapped_position = clamp_point_position(snapped_position, {"type": _tool})
 	placement_requested.emit(_tool, _point_payload(snapped_position))
 
 
@@ -481,20 +479,16 @@ func _moved_payload() -> Variant:
 	if _is_point_type(_drag_object_type) and _is_number_array(_drag_original_payload, 2):
 		var object := _find_object(_drag_object_id)
 		var origin := _point_from_payload(_drag_original_payload) + delta
-		return _point_payload(
-			clamp_point_position(origin, object, LEVEL_OBJECT_CATALOG.passenger_height(_objects()))
-		)
+		return _point_payload(clamp_point_position(origin, object))
 	return null
 
 
-static func clamp_point_position(
-	position: Vector2, object: Dictionary, passenger_height: float = 40.0
-) -> Vector2:
+static func clamp_point_position(position: Vector2, object: Dictionary) -> Vector2:
 	match object["type"]:
 		TOOL_CATAPULT_PLATFORM:
 			return clamp_catapult_position(position, object)
 		TOOL_VERTICAL_PLATFORM:
-			return clamp_vertical_platform_position(position, object, passenger_height)
+			return clamp_vertical_platform_position(position, object)
 	var radius := LEVEL_OBJECT_CATALOG.point_clearance(object)
 	return _clamp_playfield(position, radius, radius)
 
@@ -923,8 +917,6 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 	var target: Variant = _resting_actor_position(
 		TOOL_PLAYER_SPAWN, _player_spawn_position(), blockers, player
 	)
-	if player in passengers:
-		target = _vertical_platform_passenger_destination(player, position, object)
 	for passenger: Dictionary in passengers:
 		draw_rect(
 			_logical_rect_to_local(_bounds_for_object(passenger), view_rect).grow(2.0),
@@ -932,7 +924,7 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 			false,
 			2.0
 		)
-		var destination := _vertical_platform_passenger_destination(passenger, position, object)
+		var destination := _vertical_platform_passenger_destination(passenger, blockers)
 		var ghost := passenger.duplicate()
 		ghost["position"] = [destination.x, destination.y]
 		var aim := {}
@@ -960,13 +952,9 @@ func _vertical_platform_passengers(position: Vector2, platform_id: String) -> Ar
 
 
 func _vertical_platform_passenger_destination(
-	actor: Dictionary,
-	platform_position: Vector2,
-	platform: Dictionary = {"type": TOOL_VERTICAL_PLATFORM}
+	actor: Dictionary, blockers: Array[Dictionary]
 ) -> Vector2:
-	var lower := vertical_platform_lower_rect(platform_position, platform)
-	var half_height := LEVEL_OBJECT_CATALOG.object_size(actor).y * 0.5
-	return Vector2(_object_anchor(actor).x, lower.position.y - half_height)
+	return _resting_actor_position(actor["type"], _object_anchor(actor), blockers, actor)
 
 
 func _vertical_platform_destination_blockers(
@@ -1051,13 +1039,10 @@ static func vertical_platform_passenger_clearance_rect(
 
 
 static func clamp_vertical_platform_position(
-	position: Vector2,
-	object: Dictionary = {"type": TOOL_VERTICAL_PLATFORM},
-	passenger_height: float = 40.0
+	position: Vector2, object: Dictionary = {"type": TOOL_VERTICAL_PLATFORM}
 ) -> Vector2:
 	var half_size := LEVEL_OBJECT_CATALOG.object_size(object) * 0.5
-	var before := half_size + Vector2.DOWN * passenger_height
-	return _clamp_playfield(position, before, half_size + VERTICAL_PLATFORM_TRAVEL_OFFSET)
+	return _clamp_playfield(position, half_size, half_size + VERTICAL_PLATFORM_TRAVEL_OFFSET)
 
 
 func _draw_catapult(object: Dictionary, view_rect: Rect2, alpha: float, show_preview: bool) -> void:

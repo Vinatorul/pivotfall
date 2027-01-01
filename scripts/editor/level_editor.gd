@@ -1287,17 +1287,15 @@ func _find_valid_lift_duplicate_position(duplicate: Dictionary) -> Variant:
 func _lift_duplicate_positions(duplicate: Dictionary, grid: int, height: float) -> Array[Vector2]:
 	var point: Array = duplicate["position"]
 	var origin := Vector2(point[0], point[1])
-	var minimum := LevelEditorCanvas.clamp_vertical_platform_position(
-		Vector2.ZERO, duplicate, height
-	)
+	var minimum := LevelEditorCanvas.clamp_vertical_platform_position(Vector2.ZERO, duplicate)
 	var maximum := LevelEditorCanvas.clamp_vertical_platform_position(
-		LevelEditorCanvas.LOGICAL_SIZE, duplicate, height
+		LevelEditorCanvas.LOGICAL_SIZE, duplicate
 	)
 	var clearance := LevelEditorCanvas.vertical_platform_passenger_clearance_rect(
 		origin, duplicate, height
 	)
 	var across := Vector2.RIGHT * clearance.size.x
-	var down := Vector2.DOWN * ceilf(clearance.size.y / grid) * grid
+	var down := Vector2.DOWN * ceilf((clearance.size.y + 1.0) / grid) * grid
 	var candidates: Array[Vector2] = []
 	var seen := {}
 	for offset: Vector2 in [across, -across, down, -down]:
@@ -1377,9 +1375,7 @@ func _nudge_selected(direction: Vector2i, fine: bool) -> void:
 func _offset_point(object: Dictionary, delta: Vector2i) -> Array:
 	var point: Array = object["position"]
 	var next := LevelEditorCanvas.clamp_point_position(
-		Vector2(point[0] + delta.x, point[1] + delta.y),
-		object,
-		LEVEL_OBJECT_CATALOG.passenger_height(draft.to_dictionary()["objects"])
+		Vector2(point[0] + delta.x, point[1] + delta.y), object
 	)
 	return [roundi(next.x), roundi(next.y)]
 

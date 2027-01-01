@@ -308,11 +308,20 @@ func _test_invalid_dimensions() -> void:
 		["catapult", [889, 13]],
 		["hinge", [41, 481]],
 		["patrol", [56, 93]],
-		["shooter", [34, 59]],
 	]:
 		var data := _fixture()
 		_object_by_id(data, pair[0])["size"] = pair[1]
 		_expect(not VALIDATOR.validate_and_normalize(data).ok, "Missed overlap for " + pair[0])
+	var level := _fixture()
+	var shooter := _object_by_id(level, "shooter")
+	shooter["size"] = [34, 59]
+	var result := VALIDATOR.validate_and_normalize(level)
+	_expect(
+		result.ok and "passenger clearance" in str(result.warnings),
+		"Tall shooter should cause a lift warning without blocking the level."
+	)
+	shooter["size"] = [121, 59]
+	_expect(not VALIDATOR.validate_and_normalize(level).ok, "Missed shooter overlap with the gate.")
 
 
 func _test_legacy_levels() -> void:

@@ -229,7 +229,6 @@ static func validate_and_normalize(raw: Variant) -> Dictionary:
 		errors
 	)
 	_validate_spike_trap_placements(normalized_objects, errors)
-	_validate_vertical_platform_corridors(normalized_objects, errors)
 	_validate_actor_placements(normalized_objects, errors)
 	normalized["objects"] = normalized_objects
 	if not errors.is_empty():
@@ -459,6 +458,11 @@ static func _validate_point_playfield(data: Dictionary, errors: Array[String]) -
 			if not PLAYFIELD.encloses(bounds):
 				errors.append(
 					"Object '%s' bounds must fit inside the runtime playfield." % data["id"]
+				)
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			if not PLAYFIELD.encloses(_lift_clearance(data, 0.0)):
+				errors.append(
+					"Object '%s' travel must fit inside the runtime playfield." % data["id"]
 				)
 		OBJECT_CATALOG.TYPE_HINGE, OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP:
 			_validate_radial_playfield_bounds(
@@ -718,31 +722,33 @@ static func _validate_spike_trap_playfield_bounds(
 		)
 
 
-static func _validate_vertical_platform_corridors(
-	objects: Array[Dictionary], errors: Array[String]
+static func _collect_vertical_platform_warnings(
+	objects: Array[Dictionary], warnings: Array[String]
 ) -> void:
-	var height := OBJECT_CATALOG.passenger_height(objects)
+	var headroom := OBJECT_CATALOG.passenger_height(objects) + 1.0
 	for lift_index in objects.size():
 		var lift: Dictionary = objects[lift_index]
 		if lift["type"] != OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			continue
-		var passenger_clearance := _lift_clearance(lift, height)
-		if not PLAYFIELD.encloses(passenger_clearance):
-			var reason := "travel and passenger clearance must fit inside the runtime playfield."
-			errors.append("Object '%s' %s" % [lift["id"], reason])
+		var clearance := _lift_clearance(lift, headroom)
+		if clearance.position.y < PLAYFIELD_TOP:
+			warnings.append(
+				(
+					"Vertical platform '%s' has insufficient passenger clearance below the ceiling."
+					% lift["id"]
+				)
+			)
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 				continue
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
 				continue
-			if passenger_clearance.intersects(_mechanism_collision_rect(other, height)):
-				errors.append(
-					(
-						"Vertical platform '%s' clearance corridor overlaps %s '%s'."
-						% [lift["id"], other["type"], other["id"]]
-					)
-				)
+			var other_rect := _mechanism_collision_rect(other, headroom)
+			if other_rect.has_area() and clearance.intersects(other_rect):
+				var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
+				message += " Passengers may get stuck."
+				warnings.append(message % [lift["id"], other["type"], other["id"]])
 
 
 static func _validate_spike_trap_placements(
@@ -952,6 +958,7 @@ static func _collect_warnings(
 	objects: Array[Dictionary]
 ) -> Array[String]:
 	var warnings: Array[String] = []
+	_collect_vertical_platform_warnings(objects, warnings)
 	var solids: Array[Rect2] = []
 	var targeted_platforms := {}
 	for object: Dictionary in objects:
