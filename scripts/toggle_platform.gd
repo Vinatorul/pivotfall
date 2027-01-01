@@ -18,7 +18,6 @@ const OUTLINE_COLOR := Color(0.439, 0.827, 0.816, 0.85)
 const WARNING_COLOR := Color(0.925, 0.58, 0.267, 0.8)
 const BLOCKED_COLOR := Color(0.961, 0.306, 0.267, 0.92)
 const DEFAULT_SIZE := Vector2(160.0, 20.0)
-const TOP_EDGE_HEIGHT := 5.0
 const EJECTION_CLEARANCE := 2.0
 const EJECTION_HORIZONTAL_IMPULSE := 300.0
 const EJECTION_VERTICAL_IMPULSE := -110.0
@@ -242,30 +241,18 @@ func _ejection_motion(
 
 
 func _body_half_width(body: CharacterBody2D) -> float:
-	var half_width := 1.0
+	var half_width := 0.0
 	for child: Node in body.get_children():
 		var body_shape := child as CollisionShape2D
-		if (
-			not is_instance_valid(body_shape)
-			or body_shape.disabled
-		):
+		if not is_instance_valid(body_shape) or body_shape.disabled:
 			continue
 		if not is_instance_valid(body_shape.shape):
 			continue
 		var shape_bounds := body_shape.shape.get_rect()
-		var shape_half_width := maxf(
-			absf(shape_bounds.position.x),
-			absf(shape_bounds.end.x)
-		)
-		var center_offset := absf(
-			body_shape.global_position.x
-			- body.global_position.x
-		)
+		var shape_half_width := maxf(absf(shape_bounds.position.x), absf(shape_bounds.end.x))
+		var center_offset := absf(body_shape.global_position.x - body.global_position.x)
 		half_width = maxf(
-			half_width,
-			center_offset
-			+ shape_half_width
-			* absf(body_shape.global_scale.x)
+			half_width, center_offset + shape_half_width * absf(body_shape.global_scale.x)
 		)
 	return half_width
 
@@ -325,49 +312,6 @@ func _apply_warning_visual() -> void:
 
 
 func _apply_geometry() -> void:
-	var half_size := platform_size * 0.5
-	body_visual.polygon = PackedVector2Array(
-		[
-			Vector2(-half_size.x, -half_size.y),
-			Vector2(half_size.x, -half_size.y),
-			Vector2(half_size.x, half_size.y),
-			Vector2(-half_size.x, half_size.y),
-		]
-	)
-	if is_vertical_wall:
-		var edge_right := minf(
-			-half_size.x + TOP_EDGE_HEIGHT,
-			half_size.x
-		)
-		edge_visual.polygon = PackedVector2Array(
-			[
-				Vector2(-half_size.x, -half_size.y),
-				Vector2(edge_right, -half_size.y),
-				Vector2(edge_right, half_size.y),
-				Vector2(-half_size.x, half_size.y),
-			]
-		)
-	else:
-		var edge_bottom := minf(
-			-half_size.y + TOP_EDGE_HEIGHT,
-			half_size.y
-		)
-		edge_visual.polygon = PackedVector2Array(
-			[
-				Vector2(-half_size.x, -half_size.y),
-				Vector2(half_size.x, -half_size.y),
-				Vector2(half_size.x, edge_bottom),
-				Vector2(-half_size.x, edge_bottom),
-			]
-		)
-	outline.points = PackedVector2Array(
-		[
-			Vector2(-half_size.x, -half_size.y),
-			Vector2(half_size.x, -half_size.y),
-			Vector2(half_size.x, half_size.y),
-			Vector2(-half_size.x, half_size.y),
-		]
-	)
-	var shape := RectangleShape2D.new()
-	shape.size = platform_size
-	collision_shape.shape = shape
+	var rect := Rect2(-platform_size * 0.5, platform_size)
+	ObjectGeometry.set_visual(self, rect, is_vertical_wall)
+	ObjectGeometry.set_collision(collision_shape, rect)

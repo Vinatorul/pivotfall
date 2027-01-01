@@ -144,6 +144,15 @@ func _test_storage_round_trip() -> void:
 
 	var data: Dictionary = default_result["data"]
 	data["title"] = "EDITOR STORAGE SMOKE"
+	data["objects"].append(
+		{
+			"id": "test_deck",
+			"type": "catapult_platform",
+			"position": [60, 200],
+			"size": [243, 35],
+			"launch_impulse": [220.0, -170.0],
+		}
+	)
 	var saved: Dictionary = LEVEL_STORAGE.save_user_level(data)
 	_expect(
 		bool(saved["ok"]),
@@ -157,7 +166,8 @@ func _test_storage_round_trip() -> void:
 	)
 	_expect(
 		bool(loaded["ok"])
-		and loaded["data"]["title"] == "EDITOR STORAGE SMOKE",
+		and loaded["data"]["title"] == "EDITOR STORAGE SMOKE"
+		and loaded["data"]["objects"][-1] == data["objects"][-1],
 		"Storage round-trip changed the level."
 	)
 
@@ -372,25 +382,25 @@ func _test_editor_workflow() -> void:
 			Vector2(400, 300),
 			"toggle_platform"
 		) == [400, 300, 160, 20],
-		"A 40px editor grid changed the schema-fixed toggle height."
+		"A 40px editor grid changed the default toggle height."
 	)
 	alternate_grid_document["canvas"]["grid_size"] = 10
 	editor.canvas.set_document(alternate_grid_document)
 	_expect(
 		editor.canvas.call(
-			"_toggle_rect_from_drag",
+			"_rect_from_drag",
 			Vector2(400, 300),
 			Vector2(410, 300)
-		) == [400, 300, 20, 20],
-		"A fine editor grid created an undersized toggle platform."
+		) == [400, 300, 10, 10],
+		"A small rectangle should match the fine grid."
 	)
 	_expect(
 		editor.canvas.call(
-			"_pressure_plate_rect_from_drag",
+			"_rect_from_drag",
 			Vector2(400, 300),
 			Vector2(410, 340)
-		) == [400, 300, 40, 20],
-		"Pressure drag changed height or allowed width below 40px."
+		) == [400, 300, 10, 40],
+		"Dragging should change both dimensions."
 	)
 	editor.canvas.set_document(editor.draft.to_dictionary())
 	_expect(

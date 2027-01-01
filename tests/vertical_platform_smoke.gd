@@ -23,6 +23,7 @@ func _run() -> void:
 	_test_builtin_schema_and_preview()
 	_test_corridor_validation()
 	_test_passenger_headroom()
+	_test_resized_passenger_headroom()
 	await _test_crossing_platform()
 	await _test_builder_forward_reference()
 	await _test_passenger_round_trip()
@@ -236,7 +237,7 @@ func _test_builtin_schema_and_preview() -> void:
 		and LevelEditorCanvas.clamp_vertical_platform_position(
 			Vector2(1000, 1000)
 		).is_equal_approx(Vector2(888, 394)),
-		"Lift editor geometry, travel preset, or clamp drifted."
+		"Lift editor geometry, travel distance, or clamp drifted."
 	)
 
 
@@ -259,6 +260,28 @@ func _test_passenger_headroom() -> void:
 		)
 	gate["rect"] = [450, 219, 20, 60]
 	_expect_valid(level, "closed gate 41 px above the lift")
+
+
+func _test_resized_passenger_headroom() -> void:
+	var level := _make_bounds_level([460, 48])
+	var lift := _object_by_id(level, "lift_1")
+	lift["size"] = [114, 34]
+	_object_by_id(level, "player_start")["size"] = [31, 49]
+	_object_by_id(level, "shooter_1")["size"] = [43, 57]
+	_expect_invalid_with_fragments(level, "lift 1 px above the ceiling", ["lift_1", "playfield"])
+	for gap in [56, 57]:
+		lift["position"] = [460, 32 + 17 + gap]
+		_expect_clearance_warning(
+			level, "resized lift %d px below the ceiling" % gap, ["lift_1", "ceiling"]
+		)
+	lift["position"] = [460, 32 + 17 + 58]
+	_expect_valid(level, "resized lift with 1 px above the tallest passenger")
+	lift["position"] = [460, 330]
+	var gate := {"id": "gate", "type": "toggle_wall", "rect": [510, 236, 20, 20]}
+	level["objects"].append(gate)
+	_expect_clearance_warning(level, "gate above the widened deck", ["lift_1", "gate"])
+	gate["rect"] = [510, 235, 20, 20]
+	_expect_valid(level, "gate 1 px above the tallest passenger")
 
 
 func _test_corridor_validation() -> void:
@@ -524,7 +547,7 @@ func _test_builder_forward_reference() -> void:
 			[Vector2(250, 468), Vector2(460, 330)]
 		)
 		and arena.enemies_remaining == 1,
-		"Builder lift preset, geometry, link, or parent drifted."
+		"Builder lift settings, geometry, link, or parent drifted."
 	)
 	await _cleanup_current_scene()
 
@@ -861,7 +884,8 @@ func _test_editor_vertical_slice() -> void:
 	await process_frame
 	var x_editor := _find_property_editor(editor, "X")
 	var y_editor := _find_property_editor(editor, "Y")
-	var size_value := _find_property_editor(editor, "SIZE")
+	var width := _find_property_editor(editor, "WIDTH")
+	var height := _find_property_editor(editor, "HEIGHT")
 	var travel_value := _find_property_editor(editor, "TRAVEL")
 	_expect(
 		editor.source_label == "ПРИМЕР"
@@ -869,7 +893,8 @@ func _test_editor_vertical_slice() -> void:
 		and bool(editor.validation_result.get("ok", false))
 		and x_editor is LineEdit
 		and y_editor is LineEdit
-		and size_value is Label
+		and width is LineEdit and width.text == "80"
+		and height is LineEdit and height.text == "20"
 		and travel_value is Label
 		and not is_instance_valid(
 			_find_property_editor(editor, "DIRECTION")

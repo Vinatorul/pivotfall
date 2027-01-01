@@ -1,9 +1,6 @@
 class_name LevelBuilder
 extends RefCounted
 
-const LEVEL_BEHAVIOR_PRESETS := preload(
-	"res://scripts/levels/level_behavior_presets.gd"
-)
 const LEVEL_OBJECT_CATALOG := preload(
 	"res://scripts/levels/level_object_catalog.gd"
 )
@@ -37,6 +34,22 @@ const HINGE_SCENE := preload("res://scenes/hinge.tscn")
 const PRESSURE_PLATE_SCENE := preload(
 	"res://scenes/pressure_plate.tscn"
 )
+
+const OBJECT_SCENES := {
+	LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT: SOLID_RECT_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP: SPIKE_TRAP_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE: PRESSURE_PLATE_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM: TOGGLE_PLATFORM_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL: TOGGLE_PLATFORM_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN: PLAYER_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY: PATROL_ENEMY_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY: SHOVE_ENEMY_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY: SHOOTER_ENEMY_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM: CATAPULT_PLATFORM_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM: VERTICAL_PLATFORM_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP: DOUBLE_JUMP_PICKUP_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_HINGE: HINGE_SCENE,
+}
 
 const LINK_COLOR := Color(0.439, 0.827, 0.816, 0.48)
 const PRESSURE_LINK_COLOR := Color(1.0, 0.82, 0.36, 0.62)
@@ -123,7 +136,7 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 		var parent := placement["parent"] as Node
 		var node := placement["node"] as Node
 		if node is SpikeTrap:
-			parent = _spike_parent(node, objects_by_id, parent)
+			parent = _spike_parent(node, data["objects"], objects_by_id, parent)
 		parent.add_child(node)
 
 	return {
@@ -133,350 +146,64 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 	}
 
 
-static func _spike_parent(spike: SpikeTrap, objects_by_id: Dictionary, geometry: Node) -> Node:
+static func _spike_parent(
+	spike: SpikeTrap, definitions: Array, objects_by_id: Dictionary, geometry: Node
+) -> Node:
 	var rect := Rect2(spike.position - spike.trap_size * 0.5, spike.trap_size)
-	for node: Node in objects_by_id.values():
-		var lift := node as VerticalPlatform
-		if lift != null and LEVEL_OBJECT_CATALOG.spikes_on_lift(rect, lift.position):
+	for object: Dictionary in definitions:
+		if object["type"] != LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			continue
+		if LEVEL_OBJECT_CATALOG.spikes_on_lift(rect, LEVEL_OBJECT_CATALOG.object_rect(object)):
+			var lift := objects_by_id[object["id"]] as VerticalPlatform
 			spike.position -= lift.position
 			return lift.get_node("Platform")
 	return geometry
 
 
 static func _create_object(definition: Dictionary) -> Dictionary:
-	var object_type: String = definition["type"]
+	var type: String = definition["type"]
+	var scene: PackedScene = OBJECT_SCENES.get(type)
+	if not is_instance_valid(scene):
+		return _object_failure("Builder does not support object type '%s'." % type)
+	var node := scene.instantiate() as Node2D
+	if not is_instance_valid(node):
+		return _object_failure("Could not instantiate %s." % type)
+	if LEVEL_OBJECT_CATALOG.is_in_category(type, LEVEL_OBJECT_CATALOG.Category.RECT):
+		_configure_rect_object(node, definition)
+	else:
+		_configure_point_object(node, definition)
+	var actor := LEVEL_OBJECT_CATALOG.is_in_category(type, LEVEL_OBJECT_CATALOG.Category.ACTOR)
+	return _object_success(node, "actors" if actor else "geometry")
 
-	match object_type:
+
+static func _configure_rect_object(node: Node2D, definition: Dictionary) -> void:
+	var rect := LEVEL_OBJECT_CATALOG.object_rect(definition)
+	match definition["type"]:
 		LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT:
-			var solid := SOLID_RECT_SCENE.instantiate()
-			if not is_instance_valid(solid):
-				return _object_failure(
-					"Could not instantiate solid_rect."
-				)
-
-			var values: Array = definition["rect"]
-			solid.call(
-				"configure",
-				Rect2(
-					float(values[0]),
-					float(values[1]),
-					float(values[2]),
-					float(values[3])
-				),
-				bool(definition.get("one_way", false)),
-				bool(definition.get("shoot_through", false))
+			(node as LevelSolidRect).configure(
+				rect, definition.get("one_way", false), definition.get("shoot_through", false)
 			)
-			return _object_success(solid, "geometry")
-
 		LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-			var spike := SPIKE_TRAP_SCENE.instantiate() as SpikeTrap
-			if not is_instance_valid(spike):
-				return _object_failure(
-					"Could not instantiate spike_trap."
-				)
-
-			var values: Array = definition["rect"]
-			spike.configure(
-				Rect2(
-					float(values[0]),
-					float(values[1]),
-					float(values[2]),
-					float(values[3])
-				)
-			)
-			return _object_success(spike, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN:
-			var player := PLAYER_SCENE.instantiate() as Player
-			if not is_instance_valid(player):
-				return _object_failure(
-					"Could not instantiate player_spawn."
-				)
-
-			player.position = _vector_from(definition["position"])
-			return _object_success(player, "actors")
-
-		LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
-			var enemy := (
-				PATROL_ENEMY_SCENE.instantiate() as PatrolEnemy
-			)
-			if not is_instance_valid(enemy):
-				return _object_failure(
-					"Could not instantiate patrol_enemy."
-				)
-
-			enemy.position = _vector_from(definition["position"])
-			enemy.patrol_speed = float(definition["speed"])
-			enemy.patrol_direction = float(definition["direction"])
-			return _object_success(enemy, "actors")
-
-		LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
-			var enemy := (
-				SHOVE_ENEMY_SCENE.instantiate() as ShoveEnemy
-			)
-			if not is_instance_valid(enemy):
-				return _object_failure(
-					"Could not instantiate shove_enemy."
-				)
-
-			enemy.position = _vector_from(definition["position"])
-			enemy.patrol_direction = float(definition["direction"])
-			var preset_result := _apply_shove_preset(
-				enemy,
-				str(
-					definition.get(
-						"behavior_preset",
-						LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-					)
-				)
-			)
-			if not preset_result.is_empty():
-				enemy.free()
-				return _object_failure(preset_result)
-			return _object_success(enemy, "actors")
-
-		LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY:
-			var enemy := (
-				SHOOTER_ENEMY_SCENE.instantiate() as ShooterEnemy
-			)
-			if not is_instance_valid(enemy):
-				return _object_failure(
-					"Could not instantiate shooter_enemy."
-				)
-
-			enemy.position = _vector_from(definition["position"])
-			var preset_result := _apply_shooter_preset(
-				enemy,
-				str(
-					definition.get(
-						"behavior_preset",
-						LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-					)
-				)
-			)
-			if not preset_result.is_empty():
-				enemy.free()
-				return _object_failure(preset_result)
-			return _object_success(enemy, "actors")
-
-		LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
-			var platform := (
-				CATAPULT_PLATFORM_SCENE.instantiate()
-				as RotatingPlatform
-			)
-			if not is_instance_valid(platform):
-				return _object_failure(
-					"Could not instantiate catapult_platform."
-				)
-
-			platform.position = _vector_from(definition["position"])
-			var preset_result := _apply_catapult_preset(
-				platform,
-				str(
-					definition.get(
-						"behavior_preset",
-						LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-					)
-				)
-			)
-			if not preset_result.is_empty():
-				platform.free()
-				return _object_failure(preset_result)
-			return _object_success(platform, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			var platform := (
-				VERTICAL_PLATFORM_SCENE.instantiate()
-				as VerticalPlatform
-			)
-			if not is_instance_valid(platform):
-				return _object_failure(
-					"Could not instantiate vertical_platform."
-				)
-
-			platform.position = _vector_from(definition["position"])
-			return _object_success(platform, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP:
-			var pickup := (
-				DOUBLE_JUMP_PICKUP_SCENE.instantiate()
-				as DoubleJumpPickup
-			)
-			if not is_instance_valid(pickup):
-				return _object_failure(
-					"Could not instantiate double_jump_pickup."
-				)
-
-			pickup.position = _vector_from(definition["position"])
-			return _object_success(pickup, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM:
-			var platform := (
-				TOGGLE_PLATFORM_SCENE.instantiate()
-				as TogglePlatform
-			)
-			if not is_instance_valid(platform):
-				return _object_failure(
-					"Could not instantiate toggle_platform."
-				)
-
-			var values: Array = definition["rect"]
-			platform.configure(
-				Rect2(
-					float(values[0]),
-					float(values[1]),
-					float(values[2]),
-					float(values[3])
-				),
-				bool(definition["starts_active"])
-			)
-			return _object_success(platform, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL:
-			var wall := (
-				TOGGLE_PLATFORM_SCENE.instantiate()
-				as TogglePlatform
-			)
-			if not is_instance_valid(wall):
-				return _object_failure(
-					"Could not instantiate toggle_wall."
-				)
-
-			var values: Array = definition["rect"]
-			wall.configure(
-				Rect2(
-					float(values[0]),
-					float(values[1]),
-					float(values[2]),
-					float(values[3])
-				),
-				bool(definition["starts_active"]),
-				true
-			)
-			return _object_success(wall, "geometry")
-
-		LEVEL_OBJECT_CATALOG.TYPE_HINGE:
-			var hinge := HINGE_SCENE.instantiate() as Hinge
-			if not is_instance_valid(hinge):
-				return _object_failure(
-					"Could not instantiate hinge."
-				)
-
-			hinge.position = _vector_from(definition["position"])
-			return _object_success(hinge, "geometry")
-
+			(node as SpikeTrap).configure(rect)
 		LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-			return _create_pressure_plate(definition)
-
-	return _object_failure(
-		"Builder does not support object type '%s'." % object_type
-	)
-
-
-static func _create_pressure_plate(definition: Dictionary) -> Dictionary:
-	var plate := (
-		PRESSURE_PLATE_SCENE.instantiate() as PressurePlate
-	)
-	if not is_instance_valid(plate):
-		return _object_failure(
-			"Could not instantiate pressure_plate."
-		)
-	var values: Array = definition["rect"]
-	plate.configure(
-		Rect2(
-			float(values[0]),
-			float(values[1]),
-			float(values[2]),
-			float(values[3])
-		),
-		bool(definition["active_while_pressed"])
-	)
-	return _object_success(plate, "geometry")
+			(node as PressurePlate).configure(rect, definition["active_while_pressed"])
+		LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM, LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL:
+			var wall: bool = definition["type"] == LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
+			(node as TogglePlatform).configure(rect, definition["starts_active"], wall)
 
 
-static func _apply_shove_preset(
-	enemy: ShoveEnemy,
-	preset: String
-) -> String:
-	var values := LEVEL_BEHAVIOR_PRESETS.values_for(
-		LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY,
-		preset
-	)
-	if values.is_empty():
-		return (
-			"Behavior preset '%s' is not supported for shove_enemy."
-			% preset
-		)
-
-	enemy.patrol_speed = float(values["patrol_speed"])
-	enemy.detection_range = float(values["detection_range"])
-	enemy.vertical_detection_tolerance = float(
-		values["vertical_detection_tolerance"]
-	)
-	enemy.telegraph_time = float(values["telegraph_time"])
-	enemy.lunge_speed = float(values["lunge_speed"])
-	enemy.lunge_time = float(values["lunge_time"])
-	enemy.recovery_time = float(values["recovery_time"])
-	enemy.shove_horizontal_impulse = float(
-		values["shove_horizontal_impulse"]
-	)
-	enemy.shove_vertical_impulse = float(
-		values["shove_vertical_impulse"]
-	)
-	return ""
-
-
-static func _apply_shooter_preset(
-	enemy: ShooterEnemy,
-	preset: String
-) -> String:
-	var values := LEVEL_BEHAVIOR_PRESETS.values_for(
-		LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY,
-		preset
-	)
-	if values.is_empty():
-		return (
-			"Behavior preset '%s' is not supported for shooter_enemy."
-			% preset
-		)
-
-	enemy.line_length = float(values["line_length"])
-	enemy.aim_time = float(values["aim_time"])
-	enemy.aim_lock_time = float(values["aim_lock_time"])
-	enemy.cooldown_time = float(values["cooldown_time"])
-	enemy.muzzle_flash_time = float(values["muzzle_flash_time"])
-	return ""
-
-
-static func _apply_catapult_preset(
-	platform: RotatingPlatform,
-	preset: String
-) -> String:
-	var values := LEVEL_BEHAVIOR_PRESETS.values_for(
-		LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM,
-		preset
-	)
-	if values.is_empty():
-		return (
-			"Behavior preset '%s' is not supported for catapult_platform."
-			% preset
-		)
-
-	platform.warning_time = float(values["warning_time"])
-	platform.swing_out_time = float(values["swing_out_time"])
-	platform.swing_hold_time = float(values["swing_hold_time"])
-	platform.return_time = float(values["return_time"])
-	platform.clearance_time = float(values["clearance_time"])
-	platform.clearance_attempts = int(values["clearance_attempts"])
-	platform.swing_angle_degrees = float(
-		values["swing_angle_degrees"]
-	)
-	platform.launch_direction = float(values["launch_direction"])
-	platform.launch_impulse = Vector2(values["launch_impulse"])
-	platform.clearance_impulse = Vector2(
-		values["clearance_impulse"]
-	)
-	return ""
+static func _configure_point_object(node: Node2D, definition: Dictionary) -> void:
+	var type: String = definition["type"]
+	node.position = _vector_from(definition["position"])
+	node.call("configure_size", LEVEL_OBJECT_CATALOG.object_size(definition))
+	if type == LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
+		(node as PatrolEnemy).patrol_speed = float(definition["speed"])
+	if type in [LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY, LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY]:
+		(node as PatrolEnemy).patrol_direction = float(definition["direction"])
+	var behavior := LEVEL_OBJECT_CATALOG.behavior(definition)
+	for key: String in behavior:
+		var value: Variant = behavior[key]
+		node.set(key, _vector_from(value) if value is Array else value)
 
 
 static func _resolve_links(

@@ -83,12 +83,12 @@ func _test_schema_and_round_trip() -> void:
 
 
 func _test_schema_geometry() -> void:
-	var narrow := _fixture()
-	_object_by_id(narrow, "plate")["rect"] = [340, 476, 39, 20]
-	_expect_invalid(narrow, "width must be at least 40", "narrow plate")
-	var tall := _fixture()
-	_object_by_id(tall, "plate")["rect"] = [340, 476, 100, 21]
-	_expect_invalid(tall, "height must be exactly 20", "tall plate")
+	var empty := _fixture()
+	_object_by_id(empty, "plate")["rect"] = [340, 476, 0, 20]
+	_expect_invalid(empty, "greater than zero", "zero-width plate")
+	var inverted := _fixture()
+	_object_by_id(inverted, "plate")["rect"] = [340, 476, 100, -1]
+	_expect_invalid(inverted, "greater than zero", "negative-height plate")
 	var outside := _fixture()
 	_object_by_id(outside, "plate")["rect"] = [20, 476, 100, 20]
 	_expect_invalid(outside, "runtime playfield", "out-of-playfield plate")
@@ -97,7 +97,9 @@ func _test_schema_geometry() -> void:
 	_expect_invalid(unknown, "unknown key 'pressed'", "open-ended plate")
 	var missing_state := _fixture()
 	_object_by_id(missing_state, "plate").erase("active_while_pressed")
-	_expect_invalid(missing_state, "missing required key 'active_while_pressed'", "missing held state")
+	_expect_invalid(
+		missing_state, "missing required key 'active_while_pressed'", "missing held state"
+	)
 
 
 func _test_schema_links() -> void:
@@ -181,7 +183,9 @@ func _test_editor_embedded_playtest() -> void:
 	root.add_child(editor)
 	current_scene = editor
 	await process_frame
-	var level := VALIDATOR.validate_and_normalize(_fixture())
+	var source := _fixture()
+	_object_by_id(source, "plate")["rect"] = [340, 475, 37, 21]
+	var level := VALIDATOR.validate_and_normalize(source)
 	editor.draft.replace(level["data"], true)
 	await process_frame
 	_expect(
@@ -202,16 +206,21 @@ func _test_editor_embedded_playtest() -> void:
 
 
 func _verify_editor_runtime(runtime: LevelRuntimeArena) -> void:
-	var plate := runtime.get_level_object("plate") as PressurePlate if is_instance_valid(runtime) else null
-	var target := runtime.get_level_object("bridge") as TogglePlatform if is_instance_valid(runtime) else null
-	var player := runtime.get_level_object("player") as Player if is_instance_valid(runtime) else null
-	var cable := runtime.get_node_or_null(
-		"Geometry/LevelObjects/PressureLink_plate"
-	) as Line2D if is_instance_valid(runtime) else null
+	if not is_instance_valid(runtime) or not runtime.level_loaded:
+		_expect(false, "Editor did not start the pressure plate level.")
+		return
+	var plate := runtime.get_level_object("plate") as PressurePlate
+	var target := runtime.get_level_object("bridge") as TogglePlatform
+	var player := runtime.get_level_object("player") as Player
+	var cable := runtime.get_node_or_null("Geometry/LevelObjects/PressureLink_plate") as Line2D
 	_expect(
-		is_instance_valid(runtime) and runtime.level_loaded
-		and is_instance_valid(plate) and plate.target == target
-		and is_instance_valid(player) and is_instance_valid(cable),
+		(
+			is_instance_valid(plate)
+			and plate.target == target
+			and plate.plate_size == Vector2(37, 21)
+			and is_instance_valid(player)
+			and is_instance_valid(cable)
+		),
 		"Editor embedded playtest lost pressure_plate, target, or cable."
 	)
 	if not is_instance_valid(plate) or not is_instance_valid(target):
@@ -219,10 +228,10 @@ func _verify_editor_runtime(runtime: LevelRuntimeArena) -> void:
 	target.transition_time = 0.01
 	plate.body_entered.emit(player)
 	await _wait_for_toggle(target)
-	_expect(plate.is_pressed and target.is_active, "Embedded playtest press did not activate target.")
+	_expect(plate.is_pressed and target.is_active, "Plate press did not activate target.")
 	plate.body_exited.emit(player)
 	await _wait_for_toggle(target)
-	_expect(not plate.is_pressed and not target.is_active, "Embedded playtest release did not restore target.")
+	_expect(not plate.is_pressed and not target.is_active, "Plate release did not restore target.")
 
 
 func _test_single_occupants() -> void:

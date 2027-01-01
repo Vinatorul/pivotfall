@@ -46,6 +46,14 @@ var patrol_base_visual_rotation := 0.0
 var patrol_base_visual_scale_x := 1.0
 
 
+func configure_size(dimensions: Vector2) -> void:
+	var ratio := ActorGeometry.resize_rectangle($CollisionShape2D, dimensions)
+	$ContactHazard/CollisionShape2D.shape = $CollisionShape2D.shape
+	$Visual.scale *= ratio
+	$EdgeProbe.position *= ratio
+	$EdgeProbe.target_position *= ratio
+
+
 func _ready() -> void:
 	contact_hazard.body_entered.connect(
 		_on_contact_hazard_body_entered
@@ -142,7 +150,7 @@ func _turn_around() -> void:
 
 
 func _sync_direction() -> void:
-	visual.scale.x = patrol_direction
+	visual.scale.x = patrol_direction * patrol_base_visual_scale_x
 	edge_probe.target_position.x = absf(edge_probe.target_position.x) * patrol_direction
 
 

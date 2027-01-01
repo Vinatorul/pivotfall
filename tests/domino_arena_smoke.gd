@@ -140,14 +140,17 @@ func _verify_authored_actors(data: Dictionary) -> void:
 	var patrol_data := _object_by_id(data, "patrol_target")
 	var shooter_data := _object_by_id(data, "shooter_source")
 	_expect(
-		spawn.get("position") == [500, 450]
-		and hinge_data.get("position") == [260, 289]
-		and hinge_data.get("target_id") == "shooter_platform"
-		and patrol_data.get("position") == [690, 440]
-		and patrol_data.get("direction") == 1
-		and patrol_data.get("speed") == 20.0
-		and shooter_data.get("position") == [100, 210]
-		and shooter_data.get("behavior_preset") == "exam",
+		(
+			spawn.get("position") == [500, 450]
+			and hinge_data.get("position") == [260, 289]
+			and hinge_data.get("target_id") == "shooter_platform"
+			and patrol_data.get("position") == [690, 440]
+			and patrol_data.get("direction") == 1
+			and patrol_data.get("speed") == 20.0
+			and shooter_data.get("position") == [100, 210]
+			and shooter_data.get("aim_time") == 1.0
+			and shooter_data.get("cooldown_time") == 1.5
+		),
 		"Arena 15 actor positions or hinge link drifted."
 	)
 

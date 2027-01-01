@@ -36,8 +36,7 @@
 		{
 			"id": "shooter",
 			"type": "shooter_enemy",
-			"position": [590, 450],
-			"behavior_preset": "standard"
+			"position": [590, 450]
 		},
 		{
 			"id": "gate",

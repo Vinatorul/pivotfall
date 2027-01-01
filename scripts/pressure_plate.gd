@@ -125,30 +125,20 @@ func _is_valid_occupant(body: Node2D) -> bool:
 func _apply_pressed_visual() -> void:
 	if not is_instance_valid(pad_visual):
 		return
-	pad_visual.position.y = 4.0 if is_pressed else 0.0
+	pad_visual.position.y = minf(4.0, plate_size.y * 0.2) if is_pressed else 0.0
 	pad_visual.color = PRESSED_COLOR if is_pressed else RELEASED_COLOR
 
 
 func _apply_geometry() -> void:
-	var half_size := plate_size * 0.5
-	base_visual.polygon = _rect_points(Rect2(-half_size, plate_size))
-	var pad_rect := Rect2(
-		Vector2(-half_size.x + 4.0, -half_size.y + 2.0),
-		Vector2(maxf(plate_size.x - 8.0, 1.0), 8.0)
-	)
-	pad_visual.polygon = _rect_points(pad_rect)
+	var rect := Rect2(-plate_size * 0.5, plate_size)
+	base_visual.polygon = ObjectGeometry.rect_points(rect)
+	pad_visual.polygon = ObjectGeometry.rect_points(pad_rect(rect))
 	outline.points = base_visual.polygon
-	var shape := RectangleShape2D.new()
-	shape.size = plate_size
-	collision_shape.shape = shape
+	ObjectGeometry.set_collision(collision_shape, rect)
 
 
-func _rect_points(rect: Rect2) -> PackedVector2Array:
-	return PackedVector2Array(
-		[
-			rect.position,
-			Vector2(rect.end.x, rect.position.y),
-			rect.end,
-			Vector2(rect.position.x, rect.end.y),
-		]
+static func pad_rect(rect: Rect2) -> Rect2:
+	var inset := Vector2(4.0, 2.0).min(rect.size * Vector2(0.2, 0.1))
+	return Rect2(
+		rect.position + inset, Vector2(rect.size.x - 2.0 * inset.x, minf(8.0, rect.size.y * 0.4))
 	)

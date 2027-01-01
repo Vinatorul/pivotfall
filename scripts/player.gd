@@ -162,6 +162,12 @@ var clear_celebration_origin_scale := Vector2.ONE
 var clear_celebration_origin_modulate := Color.WHITE
 
 
+func configure_size(dimensions: Vector2) -> void:
+	var ratio := ActorGeometry.resize_rectangle($CollisionShape2D, dimensions)
+	$FallVisualPivot.scale *= ratio
+	ActorGeometry.resize_attack($AttackPivot, ratio)
+
+
 func _ready() -> void:
 	attack_area.body_entered.connect(_on_attack_area_body_entered)
 	attack_area.area_entered.connect(_on_attack_area_area_entered)
@@ -844,6 +850,7 @@ func _apply_clear_celebration_visual() -> void:
 		+ Vector2(
 			0.0,
 			VISUAL_HALF_HEIGHT
+			* base_fall_pivot_scale.y
 			* clear_celebration_entry_squash
 			* entry_strength
 			-clear_celebration_lift * hop

@@ -16,9 +16,6 @@ const LEVEL_DATA_VALIDATOR := preload(
 const LEVEL_OBJECT_CATALOG := preload(
 	"res://scripts/levels/level_object_catalog.gd"
 )
-const LEVEL_BEHAVIOR_PRESETS := preload(
-	"res://scripts/levels/level_behavior_presets.gd"
-)
 const PLAYTEST_SCENE := preload(
 	"res://scenes/level_runtime_arena.tscn"
 )
@@ -39,6 +36,32 @@ const TOOL_TOGGLE := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
 const TOOL_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
 const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
+
+const SETTING_LABELS := {
+	"patrol_speed": "ПАТРУЛЬ",
+	"detection_range": "РАДИУС",
+	"vertical_detection_tolerance": "ДОПУСК Y",
+	"telegraph_time": "ЗАМАХ, С",
+	"lunge_speed": "СКОРОСТЬ",
+	"lunge_time": "РЫВОК, С",
+	"recovery_time": "ОТДЫХ, С",
+	"shove_horizontal_impulse": "ТОЛЧОК X",
+	"shove_vertical_impulse": "ТОЛЧОК Y",
+	"line_length": "ДАЛЬНОСТЬ",
+	"aim_time": "ПРИЦЕЛ",
+	"aim_lock_time": "ФИКСАЦИЯ, С",
+	"cooldown_time": "ПЕРЕЗАРЯДКА, С",
+	"muzzle_flash_time": "ВСПЫШКА, С",
+	"launch_impulse": "БРОСОК",
+	"swing_angle_degrees": "УГОЛ, °",
+	"warning_time": "СИГНАЛ, С",
+	"swing_out_time": "ВЗМАХ, С",
+	"swing_hold_time": "ПАУЗА, С",
+	"return_time": "ВОЗВРАТ, С",
+	"clearance_time": "ОЖИДАНИЕ, С",
+	"clearance_attempts": "ПОПЫТКИ",
+	"clearance_impulse": "СДВИГ",
+}
 
 var linking_hinge_id := ""
 var linking_pressure_plate_id := ""
@@ -859,7 +882,6 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					"type": TOOL_SHOVE,
 					"position": (payload as Array).duplicate(),
 					"direction": -1,
-					"behavior_preset": LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET,
 				}
 			)
 		TOOL_SHOOTER:
@@ -870,7 +892,6 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					"id": object_id,
 					"type": TOOL_SHOOTER,
 					"position": (payload as Array).duplicate(),
-					"behavior_preset": LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET,
 				}
 			)
 		TOOL_TOGGLE:
@@ -903,7 +924,6 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					"id": object_id,
 					"type": TOOL_CATAPULT,
 					"position": (payload as Array).duplicate(),
-					"behavior_preset": LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET,
 				}
 			)
 		TOOL_LIFT:
@@ -1114,58 +1134,8 @@ func _refresh_inspector_hint() -> void:
 		)
 		inspector_hint.modulate = Color.WHITE
 		return
-	if selected.get("type", "") == TOOL_SHOVE:
-		var behavior_preset := _behavior_preset(selected)
-		var half_size: Vector2 = (
-			LEVEL_BEHAVIOR_PRESETS.shove_detection_half_size(
-				behavior_preset
-			)
-		)
-		inspector_hint.text = (
-			"PRESET %s  /  ЗОНА ±%d × ±%d\n"
-			% [
-				behavior_preset.to_upper(),
-				roundi(half_size.x),
-				roundi(half_size.y),
-			]
-			+ "Направление задаёт старт патруля."
-		)
-		inspector_hint.modulate = Color(0.925, 0.365, 0.231)
-		return
-	if selected.get("type", "") == TOOL_SHOOTER:
-		var behavior_preset := _behavior_preset(selected)
-		if draft.find_first_object_of_type(TOOL_PLAYER).is_empty():
-			inspector_hint.text = (
-				"PRESET %s\n"
-				% behavior_preset.to_upper()
-				+ "Добавьте игрока для линии прицела."
-			)
-			inspector_hint.modulate = Color(0.973, 0.58, 0.267)
-		else:
-			inspector_hint.text = (
-				"PRESET %s  /  ЛИНИЯ 900 PX\n"
-				% behavior_preset.to_upper()
-				+ "Линия прицела проходит сквозь решётки."
-			)
-			inspector_hint.modulate = Color(0.718, 0.376, 0.925)
-		return
-	if selected.get("type", "") == TOOL_CATAPULT:
-		var behavior_preset := _behavior_preset(selected)
-		var launch_impulse: Vector2 = (
-			LEVEL_BEHAVIOR_PRESETS.catapult_launch_impulse(
-				behavior_preset
-			)
-		)
-		inspector_hint.text = (
-			"PRESET %s  /  БРОСОК %d, %d\n"
-			% [
-				behavior_preset.to_upper(),
-				roundi(launch_impulse.x),
-				roundi(launch_impulse.y),
-			]
-			+ "Выделение показывает зону и начальную дугу."
-		)
-		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
+	if selected.get("type", "") in [TOOL_SHOVE, TOOL_SHOOTER, TOOL_CATAPULT]:
+		_show_behavior_hint(selected)
 		return
 	if selected.get("type", "") == TOOL_LIFT:
 		inspector_hint.text = (
@@ -1176,14 +1146,14 @@ func _refresh_inspector_hint() -> void:
 		return
 	if selected.get("type", "") == TOOL_WALL:
 		inspector_hint.text = (
-			"ТВЁРДАЯ СТЕНА / ШИРИНА 20 PX\n"
+			"ТВЁРДАЯ СТЕНА\n"
 			+ "Шарнир включает и убирает ворота."
 		)
 		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
 		return
 	if selected.get("type", "") == TOOL_SPIKE_TRAP:
 		inspector_hint.text = (
-			"СМЕРТЕЛЬНАЯ ЛОВУШКА / ВЫСОТА 20 PX\n"
+			"СМЕРТЕЛЬНАЯ ЛОВУШКА\n"
 			+ "Не является опорой и не блокирует выстрелы."
 		)
 		inspector_hint.modulate = Color(0.961, 0.306, 0.267)
@@ -1224,6 +1194,37 @@ func _refresh_link_hint(source: Dictionary) -> void:
 	)
 
 
+func _format_number(value: float) -> String:
+	return String.num(value).trim_suffix(".0")
+
+
+func _show_behavior_hint(selected: Dictionary) -> void:
+	var values := LEVEL_OBJECT_CATALOG.behavior(selected)
+	if selected["type"] == TOOL_SHOVE:
+		var radius := _format_number(values["detection_range"])
+		var height := _format_number(values["vertical_detection_tolerance"])
+		inspector_hint.text = "ЗОНА ±%s × ±%s\nНаправление задаёт старт патруля." % [radius, height]
+		inspector_hint.modulate = Color(0.925, 0.365, 0.231)
+	elif selected["type"] == TOOL_SHOOTER:
+		if draft.find_first_object_of_type(TOOL_PLAYER).is_empty():
+			inspector_hint.text = "Для линии прицела нужен игрок."
+			inspector_hint.modulate = Color(0.973, 0.58, 0.267)
+		else:
+			inspector_hint.text = (
+				"ЛИНИЯ %s PX\n" % _format_number(values["line_length"])
+				+ "Линия прицела проходит сквозь решётки."
+			)
+			inspector_hint.modulate = Color(0.718, 0.376, 0.925)
+	elif selected["type"] == TOOL_CATAPULT:
+		var impulse: Array = values["launch_impulse"]
+		var horizontal := _format_number(impulse[0] * values["launch_direction"])
+		inspector_hint.text = (
+			"БРОСОК %s, %s\n" % [horizontal, _format_number(impulse[1])]
+			+ "На арене видны зона запуска и начало траектории."
+		)
+		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
+
+
 func _delete_selected() -> void:
 	if selected_id.is_empty():
 		return
@@ -1238,182 +1239,94 @@ func _delete_selected() -> void:
 func _duplicate_selected() -> void:
 	if _is_linking():
 		_cancel_linking(false)
-	var object := draft.find_object(selected_id)
-	if object.is_empty():
+	var duplicate := draft.find_object(selected_id)
+	if duplicate.is_empty():
 		return
-	if object.get("type", "") == TOOL_PLAYER:
+	if duplicate.get("type", "") == TOOL_PLAYER:
 		_set_notice("В уровне может быть только один игрок.", true)
 		return
 
-	var duplicate := object.duplicate(true)
-	var new_id := draft.make_unique_id("%s_copy" % object["id"])
-	duplicate["id"] = new_id
-	if duplicate.get("type", "") == TOOL_PRESSURE_PLATE:
+	duplicate["id"] = draft.make_unique_id("%s_copy" % duplicate["id"])
+	if duplicate["type"] == TOOL_PRESSURE_PLATE:
 		duplicate.erase("target_ids")
 		duplicate["target_id"] = ""
-	if LEVEL_OBJECT_CATALOG.is_in_category(
-		str(duplicate["type"]),
-		LEVEL_OBJECT_CATALOG.Category.RECT
-	):
+	if duplicate.has("rect"):
 		var rect: Array = duplicate["rect"]
 		rect[0] = clampi(rect[0] + 20, 0, 960 - rect[2])
 		rect[1] = clampi(rect[1] + 20, 0, 540 - rect[3])
 		duplicate["rect"] = rect
+	elif duplicate["type"] != TOOL_LIFT:
+		duplicate["position"] = _offset_point(duplicate, Vector2i(20, 20))
 	else:
-		var position: Array = duplicate["position"]
-		if duplicate["type"] == TOOL_CATAPULT:
-			var clamped := LevelEditorCanvas.clamp_catapult_position(
-				Vector2(position[0] + 20, position[1] + 20)
-			)
-			position = [roundi(clamped.x), roundi(clamped.y)]
-		elif duplicate["type"] == TOOL_LIFT:
-			var lift_position: Variant = (
-				_find_valid_lift_duplicate_position(duplicate)
-			)
-			if lift_position == null:
-				_set_notice(
-					(
-						"Не удалось найти свободное валидное "
-						+ "место для копии лифта."
-					),
-					true
-				)
-				return
-			position = lift_position
-		else:
-			position[0] = clampi(position[0] + 20, 0, 959)
-			position[1] = clampi(position[1] + 20, 0, 539)
+		var position: Variant = _find_valid_lift_duplicate_position(duplicate)
+		if position == null:
+			_set_notice("На арене нет свободного места для копии лифта.", true)
+			return
 		duplicate["position"] = position
 
-	selected_id = new_id
+	selected_id = duplicate["id"]
 	draft.add_object(duplicate)
 
 
-func _find_valid_lift_duplicate_position(
-	duplicate: Dictionary
-) -> Variant:
+func _find_valid_lift_duplicate_position(duplicate: Dictionary) -> Variant:
 	if not bool(validation_result.get("ok", false)):
 		return null
+	var data := draft.to_dictionary()
+	var grid := int(data["canvas"]["grid_size"])
+	var height := LEVEL_OBJECT_CATALOG.passenger_height(data["objects"])
+	var candidates := _lift_duplicate_positions(duplicate, grid, height)
+	var candidate_object := duplicate.duplicate(true)
+	data["objects"].append(candidate_object)
+	for candidate: Vector2 in candidates:
+		candidate_object["position"] = [roundi(candidate.x), roundi(candidate.y)]
+		if LEVEL_DATA_VALIDATOR.validate_and_normalize(data)["ok"]:
+			return candidate_object["position"]
+	return null
 
-	var values: Array = duplicate.get("position", [])
-	if values.size() != 2:
-		return null
 
-	var origin := Vector2(float(values[0]), float(values[1]))
-	var minimum := LevelEditorCanvas.VERTICAL_PLATFORM_MIN_POSITION
-	var maximum := LevelEditorCanvas.VERTICAL_PLATFORM_MAX_POSITION
-	var grid_size := maxi(
-		1,
-		int(
-			draft.to_dictionary().get(
-				"canvas",
-				{}
-			).get("grid_size", 20)
-		)
+func _lift_duplicate_positions(duplicate: Dictionary, grid: int, height: float) -> Array[Vector2]:
+	var point: Array = duplicate["position"]
+	var origin := Vector2(point[0], point[1])
+	var minimum := LevelEditorCanvas.clamp_vertical_platform_position(Vector2.ZERO, duplicate)
+	var maximum := LevelEditorCanvas.clamp_vertical_platform_position(
+		LevelEditorCanvas.LOGICAL_SIZE, duplicate
 	)
+	var clearance := LevelEditorCanvas.vertical_platform_passenger_clearance_rect(
+		origin, duplicate, height
+	)
+	var across := Vector2.RIGHT * clearance.size.x
+	var down := Vector2.DOWN * ceilf((clearance.size.y + 1.0) / grid) * grid
 	var candidates: Array[Vector2] = []
 	var seen := {}
-
-	for offset: Vector2 in [
-		Vector2(80.0, 0.0),
-		Vector2(-80.0, 0.0),
-	]:
+	for offset: Vector2 in [across, -across, down, -down]:
 		_append_lift_duplicate_candidate(
-			candidates,
-			seen,
-			origin + offset,
-			origin,
-			minimum,
-			maximum
+			candidates, seen, origin + offset, origin, minimum, maximum
 		)
+	for point_on_grid in _lift_grid_positions(origin, minimum, maximum, grid):
+		_append_lift_duplicate_candidate(candidates, seen, point_on_grid, origin, minimum, maximum)
+	return candidates
 
-	var clearance_height := (
-		LevelEditorCanvas.vertical_platform_passenger_clearance_rect(
-			origin
-		).size.y
-	)
-	var safe_vertical_offset := (
-		ceilf(clearance_height / float(grid_size))
-		* float(grid_size)
-	)
-	for offset: Vector2 in [
-		Vector2(0.0, safe_vertical_offset),
-		Vector2(0.0, -safe_vertical_offset),
-	]:
-		_append_lift_duplicate_candidate(
-			candidates,
-			seen,
-			origin + offset,
-			origin,
-			minimum,
-			maximum
-		)
 
-	var grid_candidates: Array[Vector2] = []
-	var minimum_x_step := ceili(
-		(minimum.x - origin.x) / float(grid_size)
-	)
-	var maximum_x_step := floori(
-		(maximum.x - origin.x) / float(grid_size)
-	)
-	var minimum_y_step := ceili(
-		(minimum.y - origin.y) / float(grid_size)
-	)
-	var maximum_y_step := floori(
-		(maximum.y - origin.y) / float(grid_size)
-	)
-	for y_step in range(minimum_y_step, maximum_y_step + 1):
-		for x_step in range(minimum_x_step, maximum_x_step + 1):
-			if x_step == 0 and y_step == 0:
-				continue
-			grid_candidates.append(
-				origin
-				+ Vector2(
-					float(x_step * grid_size),
-					float(y_step * grid_size)
-				)
-			)
-	grid_candidates.sort_custom(
+func _lift_grid_positions(
+	origin: Vector2, minimum: Vector2, maximum: Vector2, grid: int
+) -> Array[Vector2]:
+	var first_step := Vector2i(((minimum - origin) / grid).ceil())
+	var last_step := Vector2i(((maximum - origin) / grid).floor())
+	var candidates: Array[Vector2] = []
+	for y in range(first_step.y, last_step.y + 1):
+		for x in range(first_step.x, last_step.x + 1):
+			candidates.append(origin + Vector2(x, y) * grid)
+	candidates.sort_custom(
 		func(first: Vector2, second: Vector2) -> bool:
 			var first_distance := first.distance_squared_to(origin)
 			var second_distance := second.distance_squared_to(origin)
-			if not is_equal_approx(
-				first_distance,
-				second_distance
-			):
+			if not is_equal_approx(first_distance, second_distance):
 				return first_distance < second_distance
 			if not is_equal_approx(first.y, second.y):
 				return first.y < second.y
 			return first.x < second.x
 	)
-	for candidate: Vector2 in grid_candidates:
-		_append_lift_duplicate_candidate(
-			candidates,
-			seen,
-			candidate,
-			origin,
-			minimum,
-			maximum
-		)
-
-	for candidate: Vector2 in candidates:
-		var candidate_object := duplicate.duplicate(true)
-		candidate_object["position"] = [
-			roundi(candidate.x),
-			roundi(candidate.y),
-		]
-		var hypothetical := draft.to_dictionary()
-		var objects: Array = hypothetical.get("objects", [])
-		objects.append(candidate_object)
-		hypothetical["objects"] = objects
-		var validation: Dictionary = (
-			LEVEL_DATA_VALIDATOR.validate_and_normalize(
-				hypothetical
-			)
-		)
-		if bool(validation.get("ok", false)):
-			return candidate_object["position"]
-	return null
+	return candidates
 
 
 func _append_lift_duplicate_candidate(
@@ -1447,47 +1360,24 @@ func _nudge_selected(direction: Vector2i, fine: bool) -> void:
 	if object.is_empty():
 		return
 
-	var grid_size: int = draft.to_dictionary().get(
-		"canvas",
-		{}
-	).get("grid_size", 20)
+	var grid_size: int = draft.to_dictionary().get("canvas", {}).get("grid_size", 20)
 	var amount := 1 if fine else grid_size
 	var delta := direction * amount
-	if LEVEL_OBJECT_CATALOG.is_in_category(
-		str(object["type"]),
-		LEVEL_OBJECT_CATALOG.Category.RECT
-	):
+	if LEVEL_OBJECT_CATALOG.is_in_category(str(object["type"]), LEVEL_OBJECT_CATALOG.Category.RECT):
 		var rect: Array = object["rect"]
 		rect[0] = clampi(rect[0] + delta.x, 0, 960 - rect[2])
 		rect[1] = clampi(rect[1] + delta.y, 0, 540 - rect[3])
 		draft.update_object(selected_id, {"rect": rect})
 	else:
-		var position: Array = object["position"]
-		if object["type"] == TOOL_CATAPULT:
-			var clamped := LevelEditorCanvas.clamp_catapult_position(
-				Vector2(
-					position[0] + delta.x,
-					position[1] + delta.y
-				)
-			)
-			position = [roundi(clamped.x), roundi(clamped.y)]
-		elif object["type"] == TOOL_LIFT:
-			var lift_clamped := (
-				LevelEditorCanvas.clamp_vertical_platform_position(
-					Vector2(
-						position[0] + delta.x,
-						position[1] + delta.y
-					)
-				)
-			)
-			position = [
-				roundi(lift_clamped.x),
-				roundi(lift_clamped.y),
-			]
-		else:
-			position[0] = clampi(position[0] + delta.x, 0, 959)
-			position[1] = clampi(position[1] + delta.y, 0, 539)
-		draft.update_object(selected_id, {"position": position})
+		draft.update_object(selected_id, {"position": _offset_point(object, delta)})
+
+
+func _offset_point(object: Dictionary, delta: Vector2i) -> Array:
+	var point: Array = object["position"]
+	var next := LevelEditorCanvas.clamp_point_position(
+		Vector2(point[0] + delta.x, point[1] + delta.y), object
+	)
+	return [roundi(next.x), roundi(next.y)]
 
 
 func _undo() -> void:
@@ -2125,92 +2015,63 @@ func _rebuild_inspector() -> void:
 	var tool_button := _palette_button_for_tool(str(object["type"]))
 	inspector_title.text = tool_button.text.substr(3) if tool_button != null else "Объект"
 	$EditorView/InspectorPanel/Details.text = "ID: %s\nТип: %s" % [object["id"], object["type"]]
-	var object_type := str(object["type"])
-	if LEVEL_OBJECT_CATALOG.is_in_category(
-		object_type,
-		LEVEL_OBJECT_CATALOG.Category.RECT
-	):
+	if object.has("rect"):
 		_add_rect_object_properties(object)
-		syncing_ui = false
-		return
-	match object_type:
-		TOOL_PLAYER, TOOL_DOUBLE_JUMP_PICKUP:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
+	else:
+		_add_point_properties(object)
+	syncing_ui = false
+
+
+func _add_point_properties(object: Dictionary) -> void:
+	var position: Array = object["position"]
+	var dimensions := LEVEL_OBJECT_CATALOG.object_size(object)
+	_add_numeric_property("X", "position:0", position[0])
+	_add_numeric_property("Y", "position:1", position[1])
+	_add_numeric_property("WIDTH", "size:0", int(dimensions.x))
+	_add_numeric_property("HEIGHT", "size:1", int(dimensions.y))
+	match object["type"]:
 		TOOL_PATROL:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
 			_add_numeric_property("SPEED", "speed", object["speed"], true)
 			_add_direction_property(int(object["direction"]))
 		TOOL_SHOVE:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
 			_add_direction_property(int(object["direction"]))
-			_add_behavior_preset_property(
-				_behavior_preset(object)
-			)
-		TOOL_SHOOTER:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
-			_add_behavior_preset_property(
-				_behavior_preset(object)
-			)
-		TOOL_CATAPULT:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
-			_add_behavior_preset_property(
-				_behavior_preset(object)
-			)
 		TOOL_LIFT:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
-			_add_readonly_property("SIZE", "80 × 20")
 			_add_readonly_property("TRAVEL", "DOWN 136")
 		TOOL_HINGE:
-			var position: Array = object["position"]
-			_add_numeric_property("X", "position:0", position[0])
-			_add_numeric_property("Y", "position:1", position[1])
 			_add_link_properties(object)
-	syncing_ui = false
+	_add_behavior_properties(object)
+
+
+func _add_behavior_properties(object: Dictionary) -> void:
+	var values := LEVEL_OBJECT_CATALOG.behavior(object)
+	for key: String in values:
+		if key == "launch_direction":
+			_add_direction_property(int(values[key]), key)
+			continue
+		var label: String = SETTING_LABELS[key]
+		if values[key] is Array:
+			_add_numeric_property(label + " X", key + ":0", values[key][0], true)
+			_add_numeric_property(label + " Y", key + ":1", values[key][1], true)
+		else:
+			_add_numeric_property(label, key, values[key], key != "clearance_attempts")
 
 
 func _add_rect_object_properties(object: Dictionary) -> void:
 	var rect: Array = object["rect"]
 	_add_numeric_property("X", "rect:0", rect[0])
 	_add_numeric_property("Y", "rect:1", rect[1])
-	match str(object["type"]):
-		TOOL_SOLID:
-			_add_numeric_property("WIDTH", "rect:2", rect[2])
-			_add_numeric_property("HEIGHT", "rect:3", rect[3])
-			_add_collision_property(object)
-		TOOL_SPIKE_TRAP:
-			_add_numeric_property("WIDTH", "rect:2", rect[2])
-			_add_readonly_property("HEIGHT", "20")
-		TOOL_TOGGLE:
-			_add_numeric_property("WIDTH", "rect:2", rect[2])
-			_add_readonly_property("HEIGHT", "20")
-			_add_start_state_property(
-				bool(object.get("starts_active", true))
-			)
-		TOOL_WALL:
-			_add_readonly_property("WIDTH", "20")
-			_add_numeric_property("HEIGHT", "rect:3", rect[3])
-			_add_start_state_property(
-				bool(object.get("starts_active", true))
-			)
-		TOOL_PRESSURE_PLATE:
-			_add_pressure_plate_properties(object, rect)
-
-
-func _add_pressure_plate_properties(object: Dictionary, rect: Array) -> void:
 	_add_numeric_property("WIDTH", "rect:2", rect[2])
-	_add_readonly_property("HEIGHT", "20")
+	_add_numeric_property("HEIGHT", "rect:3", rect[3])
+	match object["type"]:
+		TOOL_SOLID:
+			_add_collision_property(object)
+		TOOL_TOGGLE, TOOL_WALL:
+			_add_start_state_property(bool(object.get("starts_active", true)))
+		TOOL_PRESSURE_PLATE:
+			_add_pressure_plate_properties(object)
+
+
+func _add_pressure_plate_properties(object: Dictionary) -> void:
 	_add_link_properties(object)
 	var ids := LEVEL_OBJECT_CATALOG.link_target_ids(object)
 	var lifts := 0
@@ -2234,30 +2095,24 @@ func _add_readonly_property(label_text: String, value: String) -> void:
 
 
 func _add_numeric_property(
-	label_text: String,
-	key: String,
-	value: Variant,
-	is_float := false
+	label_text: String, key: String, value: Variant, is_float := false
 ) -> void:
 	var target_id := selected_id
 	var row := _make_property_row(label_text)
 	var field := LineEdit.new()
 	field.text = str(value)
+	field.set_meta("original", field.text)
 	field.custom_minimum_size = Vector2(104, 28)
 	field.select_all_on_focus = true
 	field.set_meta("is_float", is_float)
 	field.text_submitted.connect(
-		func(_text: String) -> void:
-			_commit_object_property(field, key, target_id)
+		func(_text: String) -> void: _commit_object_property(field, key, target_id)
 	)
-	field.focus_exited.connect(
-		func() -> void:
-			_commit_object_property(field, key, target_id)
-	)
+	field.focus_exited.connect(func() -> void: _commit_object_property(field, key, target_id))
 	row.add_child(field)
 
 
-func _add_direction_property(current: int) -> void:
+func _add_direction_property(current: int, key := "direction") -> void:
 	var target_id := selected_id
 	var row := _make_property_row("DIRECTION")
 	var options := OptionButton.new()
@@ -2270,39 +2125,7 @@ func _add_direction_property(current: int) -> void:
 			if syncing_ui:
 				return
 			var direction := -1 if index == 0 else 1
-			draft.update_object(
-				target_id,
-				{"direction": direction}
-			)
-	)
-	row.add_child(options)
-
-
-func _add_behavior_preset_property(current: String) -> void:
-	var target_id := selected_id
-	var row := _make_property_row("PRESET")
-	var options := OptionButton.new()
-	var selected_index := 0
-	for preset_name: String in LEVEL_BEHAVIOR_PRESETS.preset_names():
-		var index := options.item_count
-		options.add_item(preset_name.to_upper())
-		options.set_item_metadata(index, preset_name)
-		if preset_name == current:
-			selected_index = index
-	options.select(selected_index)
-	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	options.item_selected.connect(
-		func(index: int) -> void:
-			if syncing_ui:
-				return
-			draft.update_object(
-				target_id,
-				{
-					"behavior_preset": str(
-						options.get_item_metadata(index)
-					)
-				}
-			)
+			draft.update_object(target_id, {key: direction})
 	)
 	row.add_child(options)
 
@@ -2381,15 +2204,6 @@ func _add_collision_property(object: Dictionary) -> void:
 			draft.update_object(target_id, options.get_item_metadata(index))
 	)
 	row.add_child(options)
-
-
-func _behavior_preset(object: Dictionary) -> String:
-	return str(
-		object.get(
-			"behavior_preset",
-			LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-		)
-	)
 
 
 func _add_link_properties(source: Dictionary) -> void:
@@ -2488,50 +2302,57 @@ func _make_property_row(label_text: String) -> HBoxContainer:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var label := Label.new()
 	label.text = label_text
-	label.custom_minimum_size = Vector2(72, 28)
+	label.add_theme_font_size_override("font_size", 12)
+	label.custom_minimum_size = Vector2(94, 28)
 	label.modulate = Color(0.439, 0.502, 0.616)
 	row.add_child(label)
 	properties.add_child(row)
 	return row
 
 
-func _commit_object_property(
-	field: LineEdit,
-	key: String,
-	target_id: String
-) -> void:
-	if syncing_ui or target_id.is_empty():
+func _commit_object_property(field: LineEdit, key: String, target_id: String) -> void:
+	if syncing_ui or target_id.is_empty() or field.text == field.get_meta("original"):
 		return
-
 	var text := field.text.strip_edges()
-	var is_float: bool = bool(field.get_meta("is_float", false))
-	if (
-		(is_float and not text.is_valid_float())
-		or (not is_float and not text.is_valid_int())
-	):
+	var is_float := bool(field.get_meta("is_float", false))
+	if (is_float and not text.is_valid_float()) or (not is_float and not text.is_valid_int()):
 		_set_notice("Введите корректное число.", true)
 		_rebuild_inspector()
 		return
-
 	var value: Variant = text.to_float() if is_float else text.to_int()
-	if is_float and not is_finite(float(value)):
+	if is_float and not is_finite(value):
 		_set_notice("Число должно быть конечным.", true)
 		_rebuild_inspector()
 		return
-
 	var object := draft.find_object(target_id)
 	if object.is_empty():
 		return
-
 	if ":" in key:
-		var parts := key.split(":")
-		var array_key: String = parts[0]
-		var index := int(parts[1])
-		var values: Array = object[array_key]
-		values[index] = value
-		draft.update_object(target_id, {array_key: values})
+		_update_array_property(object, key, value)
 	else:
 		draft.update_object(target_id, {key: value})
+
+
+func _update_array_property(object: Dictionary, key: String, value: Variant) -> void:
+	var parts := key.split(":")
+	var name := parts[0]
+	var index := int(parts[1])
+	if name == "size" or (name == "rect" and index >= 2):
+		var maximum := int(LevelEditorCanvas.LOGICAL_SIZE[index % 2])
+		if value < 1 or value > maximum:
+			_set_notice("Допустимый размер от 1 до %d пикселей." % maximum, true)
+			_rebuild_inspector()
+			return
+	var values: Array
+	if name == "size":
+		var dimensions := LEVEL_OBJECT_CATALOG.object_size(object)
+		values = [int(dimensions.x), int(dimensions.y)]
+	elif object.has(name):
+		values = object[name]
+	else:
+		values = LEVEL_OBJECT_CATALOG.behavior(object)[name].duplicate()
+	values[index] = value
+	draft.update_object(object["id"], {name: values})
 
 
 func _commit_metadata_field(field: LineEdit, key: String) -> void:

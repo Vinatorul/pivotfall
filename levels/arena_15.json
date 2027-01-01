@@ -91,7 +91,9 @@
 			"id": "shooter_source",
 			"type": "shooter_enemy",
 			"position": [100, 210],
-			"behavior_preset": "exam"
+			"aim_time": 1.0,
+			"aim_lock_time": 0.26,
+			"cooldown_time": 1.5
 		}
 	]
 }

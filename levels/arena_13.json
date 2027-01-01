@@ -35,8 +35,7 @@
 		{
 			"id": "shooter_1",
 			"type": "shooter_enemy",
-			"position": [740, 260],
-			"behavior_preset": "standard"
+			"position": [740, 260]
 		}
 	]
 }

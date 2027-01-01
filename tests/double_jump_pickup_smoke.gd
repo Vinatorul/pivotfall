@@ -213,20 +213,11 @@ func _test_builder_collection_and_jump_contract() -> void:
 		and is_equal_approx(circle.radius, 12.0),
 		"Builder did not register the canonical double-jump pickup scene."
 	)
+	var clearance := LevelObjectCatalog.point_clearance({"type": "double_jump_pickup"})
 	_expect(
-		animated_visual_extent == 15
-		and (
-			LEVEL_DATA_VALIDATOR.DOUBLE_JUMP_PICKUP_ANIMATED_CLEARANCE
-			== animated_visual_extent
-		),
-		(
-			"Validator clearance does not cover the pickup's animated "
-			+ "visual extent: validator=%d, visual=%d."
-		)
-		% [
-			LEVEL_DATA_VALIDATOR.DOUBLE_JUMP_PICKUP_ANIMATED_CLEARANCE,
-			animated_visual_extent,
-		]
+		animated_visual_extent == 15 and clearance == Vector2.ONE * animated_visual_extent,
+		"Pickup clearance %s does not match the animated extent %d."
+		% [clearance, animated_visual_extent]
 	)
 	if (
 		not is_instance_valid(player)

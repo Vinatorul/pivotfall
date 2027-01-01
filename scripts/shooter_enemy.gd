@@ -63,6 +63,24 @@ var base_aim_mark_scale := Vector2.ONE
 var base_target_mark_scale := Vector2.ONE
 
 
+static func gun_pivot_offset(body_size: Vector2) -> Vector2:
+	return Vector2(0.0, -4.0 * body_size.y / 38.0)
+
+
+static func muzzle_length(body_size: Vector2) -> float:
+	return 28.0 * body_size.x / 34.0
+
+
+func configure_size(dimensions: Vector2) -> void:
+	var previous_size: Vector2 = $CollisionShape2D.shape.get_rect().size
+	super(dimensions)
+	$GunPivot.position = gun_pivot_offset(dimensions)
+	$GunPivot/Muzzle.position.x = muzzle_length(dimensions)
+	$GunPivot/Barrel.scale *= dimensions / previous_size
+	for marker: Node2D in [$AimMark, $CooldownBack, $CooldownFill]:
+		marker.position.y -= (dimensions.y - previous_size.y) * 0.5
+
+
 func _ready() -> void:
 	super()
 	base_visual_position = visual.position
@@ -279,12 +297,9 @@ func _track_player() -> void:
 	if absf(aim_direction.x) > 0.01:
 		facing_direction = signf(aim_direction.x)
 
-	visual.scale.x = facing_direction
+	visual.scale.x = facing_direction * base_visual_scale_x
 	gun_pivot.rotation = aim_direction.angle()
-	aim_distance = minf(
-		muzzle.global_position.distance_to(player.global_position),
-		line_length
-	)
+	aim_distance = minf(muzzle.global_position.distance_to(player.global_position), line_length)
 	aim_ray.target_position = Vector2(aim_distance, 0.0)
 
 

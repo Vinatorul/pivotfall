@@ -12,9 +12,6 @@ extends RefCounted
 ##     }
 ## Invalid input never exposes partially normalized data through `data`.
 
-const LEVEL_BEHAVIOR_PRESETS := preload(
-	"res://scripts/levels/level_behavior_presets.gd"
-)
 const OBJECT_CATALOG := preload(
 	"res://scripts/levels/level_object_catalog.gd"
 )
@@ -25,9 +22,6 @@ const DEFAULT_OBJECTIVE := ""
 const DEFAULT_CLEAR_MESSAGE := "АРЕНА ПРОЙДЕНА  /  ПЕРЕЗАПУСК..."
 const DEFAULT_PATROL_DIRECTION := -1
 const DEFAULT_PATROL_SPEED := 85.0
-const DEFAULT_BEHAVIOR_PRESET := (
-	LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-)
 
 const MAX_LEVEL_ID_LENGTH := 64
 const MAX_OBJECT_ID_LENGTH := 64
@@ -45,21 +39,9 @@ const MAX_PATROL_SPEED := 1000.0
 const MAX_SAFE_FLOAT_INTEGER := 9_007_199_254_740_991.0
 const MAX_SUPPORT_WARNING_GAP := 64.0
 const MIN_SHOVE_RUNWAY := 48.0
-const TOGGLE_PLATFORM_HEIGHT := 20
-const MIN_TOGGLE_PLATFORM_WIDTH := 20
-const SPIKE_TRAP_HEIGHT := 20
-const MIN_SPIKE_TRAP_WIDTH := 20
-const TOGGLE_WALL_WIDTH := 20
-const MIN_TOGGLE_WALL_HEIGHT := 20
-const PRESSURE_PLATE_HEIGHT := 20
-const MIN_PRESSURE_PLATE_WIDTH := 40
-const CATAPULT_SIZE := Vector2i(180, 20)
-const CATAPULT_MINIMUM_Y := 94
-const VERTICAL_PLATFORM_SIZE := OBJECT_CATALOG.VERTICAL_PLATFORM_SIZE
-const VERTICAL_PLATFORM_TRAVEL := 136
-const HINGE_RADIUS := 18
-# ceil(12px glow * 105% pulse + 2px bob).
-const DOUBLE_JUMP_PICKUP_ANIMATED_CLEARANCE := 15
+const PLAYFIELD := Rect2(
+	PLAYFIELD_LEFT, PLAYFIELD_TOP, PLAYFIELD_RIGHT - PLAYFIELD_LEFT, PLAYFIELD_BOTTOM - PLAYFIELD_TOP
+)
 
 const ROOT_KEYS := [
 	"schema_version",
@@ -73,47 +55,8 @@ const ROOT_KEYS := [
 const CANVAS_KEYS := ["width", "height", "grid_size"]
 const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through"]
 const SPIKE_TRAP_KEYS := ["id", "type", "rect"]
-const PLAYER_SPAWN_KEYS := ["id", "type", "position"]
-const PATROL_ENEMY_KEYS := [
-	"id",
-	"type",
-	"position",
-	"direction",
-	"speed",
-]
-const SHOVE_ENEMY_KEYS := [
-	"id",
-	"type",
-	"position",
-	"direction",
-	"behavior_preset",
-]
-const SHOOTER_ENEMY_KEYS := [
-	"id",
-	"type",
-	"position",
-	"behavior_preset",
-]
-const CATAPULT_PLATFORM_KEYS := [
-	"id",
-	"type",
-	"position",
-	"behavior_preset",
-]
-const VERTICAL_PLATFORM_KEYS := ["id", "type", "position"]
-const DOUBLE_JUMP_PICKUP_KEYS := ["id", "type", "position"]
-const TOGGLE_PLATFORM_KEYS := [
-	"id",
-	"type",
-	"rect",
-	"starts_active",
-]
-const TOGGLE_WALL_KEYS := [
-	"id",
-	"type",
-	"rect",
-	"starts_active",
-]
+const POINT_KEYS := ["id", "type", "position", "size"]
+const TOGGLE_KEYS := ["id", "type", "rect", "starts_active"]
 const PRESSURE_PLATE_KEYS := [
 	"id",
 	"type",
@@ -122,7 +65,6 @@ const PRESSURE_PLATE_KEYS := [
 	"target_ids",
 	"active_while_pressed",
 ]
-const HINGE_KEYS := ["id", "type", "position", "target_id", "target_ids"]
 
 
 ## Parses JSON text, then applies the same validation as dictionary input.
@@ -371,11 +313,7 @@ static func _validate_canvas(raw: Variant, errors: Array[String]) -> Dictionary:
 
 
 static func _validate_object(
-	raw: Variant,
-	index: int,
-	canvas_size: Vector2i,
-	known_ids: Dictionary,
-	errors: Array[String]
+	raw: Variant, index: int, canvas_size: Vector2i, known_ids: Dictionary, errors: Array[String]
 ) -> Dictionary:
 	var path := "root.objects[%d]" % index
 	if typeof(raw) != TYPE_DICTIONARY:
@@ -383,549 +321,214 @@ static func _validate_object(
 		return {"ok": false, "data": {}}
 
 	var object: Dictionary = raw
-	var error_count_before := errors.size()
-	var object_id := ""
-	if _require_key(object, "id", path, errors):
-		object_id = _read_stable_id(
-			object["id"],
-			"%s.id" % path,
-			MAX_OBJECT_ID_LENGTH,
-			errors
-		)
-		if not object_id.is_empty():
-			if known_ids.has(object_id):
-				errors.append(
-					"%s.id duplicates '%s' from root.objects[%d]."
-					% [path, object_id, known_ids[object_id]]
-				)
-			else:
-				known_ids[object_id] = index
+	var before := errors.size()
+	var object_id := _read_object_id(object, path, index, known_ids, errors)
+	if not _require_key(object, "type", path, errors):
+		return {"ok": false, "data": {}}
+	if typeof(object["type"]) != TYPE_STRING:
+		errors.append("%s.type must be a string." % path)
+		return {"ok": false, "data": {}}
+	var object_type: String = object["type"]
+	var data := {"id": object_id, "type": object_type}
+	if OBJECT_CATALOG.is_in_category(object_type, OBJECT_CATALOG.Category.POINT):
+		_read_point(object, data, path, canvas_size, errors)
+	elif object_type == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
+		return _validate_pressure_plate(object, path, object_id, canvas_size, errors)
+	elif OBJECT_CATALOG.is_in_category(object_type, OBJECT_CATALOG.Category.RECT):
+		_read_rect(object, data, path, canvas_size, errors)
+	else:
+		errors.append("%s.type '%s' is not supported." % [path, object_type])
+	return {"ok": errors.size() == before, "data": data}
 
-	var object_type := ""
-	if _require_key(object, "type", path, errors):
-		if typeof(object["type"]) != TYPE_STRING:
-			errors.append("%s.type must be a string." % path)
+
+static func _read_object_id(
+	object: Dictionary, path: String, index: int, known_ids: Dictionary, errors: Array[String]
+) -> String:
+	if not _require_key(object, "id", path, errors):
+		return ""
+	var id := _read_stable_id(object["id"], "%s.id" % path, MAX_OBJECT_ID_LENGTH, errors)
+	if not id.is_empty():
+		if known_ids.has(id):
+			errors.append(
+				"%s.id duplicates '%s' from root.objects[%d]." % [path, id, known_ids[id]]
+			)
 		else:
-			object_type = String(object["type"])
-			if not OBJECT_CATALOG.is_supported_type(object_type):
-				errors.append(
-					"%s.type '%s' is not supported."
-					% [path, object_type]
-				)
+			known_ids[id] = index
+	return id
 
-	match object_type:
+
+static func _read_rect(
+	object: Dictionary, data: Dictionary, path: String, canvas_size: Vector2i, errors: Array[String]
+) -> void:
+	match data["type"]:
 		OBJECT_CATALOG.TYPE_SOLID_RECT:
 			_reject_unknown_keys(object, SOLID_RECT_KEYS, path, errors)
-			var rect: Variant = null
-			if _require_key(object, "rect", path, errors):
-				rect = _read_int_array(
-					object["rect"],
-					"%s.rect" % path,
-					4,
-					errors
-				)
-				if rect != null:
-					_validate_rect_bounds(rect, canvas_size, path, errors)
-
-			var one_way: Variant = _read_boolean(
-				object.get("one_way", false), "%s.one_way" % path, errors
-			)
-			var shoot_through: Variant = _read_boolean(
-				object.get("shoot_through", false), "%s.shoot_through" % path, errors
-			)
-			if one_way and shoot_through:
-				errors.append("%s cannot be both one_way and shoot_through." % path)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			var solid := {"id": object_id, "type": object_type, "rect": rect, "one_way": one_way}
-			if shoot_through:
-				solid["shoot_through"] = true
-			return {"ok": true, "data": solid}
-
+			_read_solid_flags(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-			_reject_unknown_keys(
-				object,
-				SPIKE_TRAP_KEYS,
-				path,
-				errors
+			_reject_unknown_keys(object, SPIKE_TRAP_KEYS, path, errors)
+		_:
+			_reject_unknown_keys(object, TOGGLE_KEYS, path, errors)
+			data["starts_active"] = _read_boolean(
+				object.get("starts_active", true), path + ".starts_active", errors
 			)
-			var rect: Variant = null
-			if _require_key(object, "rect", path, errors):
-				rect = _read_int_array(
-					object["rect"],
-					"%s.rect" % path,
-					4,
-					errors
-				)
-				if rect != null:
-					_validate_rect_bounds(rect, canvas_size, path, errors)
-					_validate_spike_trap_playfield_bounds(
-						rect,
-						object_id,
-						errors
-					)
-					if rect[2] < MIN_SPIKE_TRAP_WIDTH:
-						errors.append(
-							"%s.rect width must be at least %d."
-							% [path, MIN_SPIKE_TRAP_WIDTH]
-						)
-					if rect[3] != SPIKE_TRAP_HEIGHT:
-						errors.append(
-							"%s.rect height must be exactly %d."
-							% [path, SPIKE_TRAP_HEIGHT]
-						)
+	if not _require_key(object, "rect", path, errors):
+		return
+	var rect: Variant = _read_int_array(object["rect"], path + ".rect", 4, errors)
+	if rect == null:
+		return
+	data["rect"] = rect
+	_validate_rect_bounds(rect, canvas_size, path, errors)
+	if data["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
+		_validate_spike_trap_playfield_bounds(rect, data["id"], errors)
+	elif data["type"] != OBJECT_CATALOG.TYPE_SOLID_RECT:
+		_validate_toggle_platform_playfield_bounds(rect, data["id"], errors)
 
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"rect": rect,
-				},
-			}
 
-		OBJECT_CATALOG.TYPE_PLAYER_SPAWN:
-			_reject_unknown_keys(object, PLAYER_SPAWN_KEYS, path, errors)
-			var position: Variant = null
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
+static func _read_solid_flags(
+	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
+) -> void:
+	data["one_way"] = _read_boolean(object.get("one_way", false), path + ".one_way", errors)
+	var shoot_through: Variant = _read_boolean(
+		object.get("shoot_through", false), path + ".shoot_through", errors
+	)
+	if data["one_way"] and shoot_through:
+		errors.append("%s cannot be both one_way and shoot_through." % path)
+	if shoot_through:
+		data["shoot_through"] = true
 
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-				},
-			}
 
-		OBJECT_CATALOG.TYPE_PATROL_ENEMY:
-			_reject_unknown_keys(object, PATROL_ENEMY_KEYS, path, errors)
-			var position: Variant = null
-			var direction: Variant = DEFAULT_PATROL_DIRECTION
-			var speed: Variant = DEFAULT_PATROL_SPEED
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-
-			if object.has("direction"):
-				direction = _read_integer(
-					object["direction"],
-					"%s.direction" % path,
-					errors
-				)
-				if direction != null and direction != -1 and direction != 1:
-					errors.append(
-						"%s.direction must be -1 or 1." % path
-					)
-
-			if object.has("speed"):
-				speed = _read_finite_number(
-					object["speed"],
-					"%s.speed" % path,
+static func _read_point(
+	object: Dictionary, data: Dictionary, path: String, canvas_size: Vector2i, errors: Array[String]
+) -> void:
+	var keys := POINT_KEYS.duplicate()
+	match data["type"]:
+		OBJECT_CATALOG.TYPE_PATROL_ENEMY, OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
+			keys.append("direction")
+			data["direction"] = _read_direction(
+				object.get("direction", DEFAULT_PATROL_DIRECTION), path + ".direction", errors
+			)
+			if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
+				keys.append("speed")
+				data["speed"] = _read_finite_number(
+					object.get("speed", DEFAULT_PATROL_SPEED),
+					path + ".speed",
 					errors,
 					0.0,
 					MAX_PATROL_SPEED
 				)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-					"direction": direction,
-					"speed": speed,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
-			_reject_unknown_keys(object, SHOVE_ENEMY_KEYS, path, errors)
-			var position: Variant = null
-			var direction: Variant = DEFAULT_PATROL_DIRECTION
-			var behavior_preset := _read_behavior_preset(
-				object,
-				path,
-				errors
-			)
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-
-			if object.has("direction"):
-				direction = _read_integer(
-					object["direction"],
-					"%s.direction" % path,
-					errors
-				)
-				if direction != null and direction != -1 and direction != 1:
-					errors.append(
-						"%s.direction must be -1 or 1." % path
-					)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-					"direction": direction,
-					"behavior_preset": behavior_preset,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_SHOOTER_ENEMY:
-			_reject_unknown_keys(object, SHOOTER_ENEMY_KEYS, path, errors)
-			var position: Variant = null
-			var behavior_preset := _read_behavior_preset(
-				object,
-				path,
-				errors
-			)
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-					"behavior_preset": behavior_preset,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
-			_reject_unknown_keys(
-				object,
-				CATAPULT_PLATFORM_KEYS,
-				path,
-				errors
-			)
-			var position: Variant = null
-			var behavior_preset := _read_behavior_preset(
-				object,
-				path,
-				errors
-			)
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-					_validate_catapult_playfield_bounds(
-						position,
-						object_id,
-						errors
-					)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-					"behavior_preset": behavior_preset,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			_reject_unknown_keys(
-				object,
-				VERTICAL_PLATFORM_KEYS,
-				path,
-				errors
-			)
-			var position: Variant = null
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-					_validate_vertical_platform_playfield_bounds(
-						position,
-						object_id,
-						errors
-					)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP:
-			_reject_unknown_keys(
-				object,
-				DOUBLE_JUMP_PICKUP_KEYS,
-				path,
-				errors
-			)
-			var position: Variant = null
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
-				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-					_validate_radial_playfield_bounds(
-						position,
-						DOUBLE_JUMP_PICKUP_ANIMATED_CLEARANCE,
-						object_id,
-						errors
-					)
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"position": position,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM:
-			_reject_unknown_keys(
-				object,
-				TOGGLE_PLATFORM_KEYS,
-				path,
-				errors
-			)
-			var rect: Variant = null
-			var starts_active := true
-			if _require_key(object, "rect", path, errors):
-				rect = _read_int_array(
-					object["rect"],
-					"%s.rect" % path,
-					4,
-					errors
-				)
-				if rect != null:
-					_validate_rect_bounds(rect, canvas_size, path, errors)
-					_validate_toggle_platform_playfield_bounds(
-						rect,
-						object_id,
-						errors
-					)
-					if rect[2] < MIN_TOGGLE_PLATFORM_WIDTH:
-						errors.append(
-							"%s.rect width must be at least %d."
-							% [path, MIN_TOGGLE_PLATFORM_WIDTH]
-						)
-					if rect[3] != TOGGLE_PLATFORM_HEIGHT:
-						errors.append(
-							"%s.rect height must be exactly %d."
-							% [path, TOGGLE_PLATFORM_HEIGHT]
-						)
-
-			if object.has("starts_active"):
-				var active_result: Variant = _read_boolean(
-					object["starts_active"],
-					"%s.starts_active" % path,
-					errors
-				)
-				if active_result != null:
-					starts_active = active_result
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"rect": rect,
-					"starts_active": starts_active,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_TOGGLE_WALL:
-			_reject_unknown_keys(
-				object,
-				TOGGLE_WALL_KEYS,
-				path,
-				errors
-			)
-			var rect: Variant = null
-			var starts_active := true
-			if _require_key(object, "rect", path, errors):
-				rect = _read_int_array(
-					object["rect"],
-					"%s.rect" % path,
-					4,
-					errors
-				)
-				if rect != null:
-					_validate_rect_bounds(rect, canvas_size, path, errors)
-					_validate_toggle_platform_playfield_bounds(
-						rect,
-						object_id,
-						errors
-					)
-					if rect[2] != TOGGLE_WALL_WIDTH:
-						errors.append(
-							"%s.rect width must be exactly %d."
-							% [path, TOGGLE_WALL_WIDTH]
-						)
-					if rect[3] < MIN_TOGGLE_WALL_HEIGHT:
-						errors.append(
-							"%s.rect height must be at least %d."
-							% [path, MIN_TOGGLE_WALL_HEIGHT]
-						)
-
-			if object.has("starts_active"):
-				var active_result: Variant = _read_boolean(
-					object["starts_active"],
-					"%s.starts_active" % path,
-					errors
-				)
-				if active_result != null:
-					starts_active = active_result
-
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			return {
-				"ok": true,
-				"data": {
-					"id": object_id,
-					"type": object_type,
-					"rect": rect,
-					"starts_active": starts_active,
-				},
-			}
-
-		OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-			return _validate_pressure_plate(
-				object,
-				path,
-				object_id,
-				canvas_size,
-				errors
-			)
-
 		OBJECT_CATALOG.TYPE_HINGE:
-			_reject_unknown_keys(object, HINGE_KEYS, path, errors)
-			var position: Variant = null
-			if _require_key(object, "position", path, errors):
-				position = _read_int_array(
-					object["position"],
-					"%s.position" % path,
-					2,
-					errors
+			keys.append_array(["target_id", "target_ids"])
+			data.merge(_read_link_fields(object, path, errors))
+	var fields := OBJECT_CATALOG.behavior(data).keys()
+	if not fields.is_empty():
+		keys.append_array(fields)
+		keys.append("behavior_preset")
+		_read_behavior(object, data, fields, path, errors)
+	_reject_unknown_keys(object, keys, path, errors)
+	_read_point_geometry(object, data, path, canvas_size, errors)
+
+
+static func _read_point_geometry(
+	object: Dictionary, data: Dictionary, path: String, canvas_size: Vector2i, errors: Array[String]
+) -> void:
+	if object.has("size"):
+		var dimensions: Variant = _read_int_array(object["size"], path + ".size", 2, errors)
+		if dimensions == null:
+			return
+		if dimensions[0] <= 0 or dimensions[1] <= 0:
+			errors.append("%s.size width and height must be greater than zero." % path)
+			return
+		data["size"] = dimensions
+	if not _require_key(object, "position", path, errors):
+		return
+	var point: Variant = _read_int_array(object["position"], path + ".position", 2, errors)
+	if point == null:
+		return
+	data["position"] = point
+	_validate_point_bounds(point, canvas_size, path + ".position", errors)
+	_validate_point_playfield(data, errors)
+
+
+static func _validate_point_playfield(data: Dictionary, errors: Array[String]) -> void:
+	match data["type"]:
+		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
+			var bounds := OBJECT_CATALOG.object_rect(data).grow_side(
+				SIDE_TOP, OBJECT_CATALOG.CATAPULT_CLEARANCE
+			)
+			if not PLAYFIELD.encloses(bounds):
+				errors.append(
+					"Object '%s' bounds must fit inside the runtime playfield." % data["id"]
 				)
-				if position != null:
-					_validate_point_bounds(
-						position,
-						canvas_size,
-						"%s.position" % path,
-						errors
-					)
-					_validate_radial_playfield_bounds(
-						position,
-						HINGE_RADIUS,
-						object_id,
-						errors
-					)
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			if not PLAYFIELD.encloses(_lift_clearance(data, 0.0)):
+				errors.append(
+					"Object '%s' travel must fit inside the runtime playfield." % data["id"]
+				)
+		OBJECT_CATALOG.TYPE_HINGE, OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP:
+			_validate_radial_playfield_bounds(
+				data["position"], OBJECT_CATALOG.point_clearance(data), data["id"], errors
+			)
 
-			var links := _read_link_fields(object, path, errors)
-			if errors.size() != error_count_before:
-				return {"ok": false, "data": {}}
-			var hinge := {"id": object_id, "type": object_type, "position": position}
-			return {"ok": true, "data": hinge.merged(links)}
 
-	return {"ok": false, "data": {}}
+static func _read_direction(raw: Variant, path: String, errors: Array[String]) -> Variant:
+	var direction: Variant = _read_integer(raw, path, errors)
+	if direction != null and direction != -1 and direction != 1:
+		errors.append("%s must be -1 or 1." % path)
+	return direction
+
+
+static func _read_behavior(
+	object: Dictionary, data: Dictionary, fields: Array, path: String, errors: Array[String]
+) -> void:
+	if object.has("behavior_preset"):
+		match object["behavior_preset"]:
+			"exam":
+				_restore_legacy_values(data)
+			"standard":
+				pass
+			_:
+				errors.append("%s.behavior_preset is invalid." % path)
+	for key: String in fields:
+		if object.has(key):
+			data[key] = _read_setting(key, object[key], path + "." + key, errors)
+
+
+static func _restore_legacy_values(data: Dictionary) -> void:
+	match data["type"]:
+		OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
+			data.merge({"patrol_speed": 0.0, "detection_range": 90.0, "telegraph_time": 1.4})
+		OBJECT_CATALOG.TYPE_SHOOTER_ENEMY:
+			data.merge({"aim_time": 1.0, "aim_lock_time": 0.26, "cooldown_time": 1.5})
+		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
+			data["launch_impulse"] = [180.0, -80.0]
+
+
+static func _read_setting(
+	key: String, raw: Variant, path: String, errors: Array[String]
+) -> Variant:
+	match key:
+		"launch_direction":
+			return _read_direction(raw, path, errors)
+		"clearance_attempts":
+			return _read_integer(raw, path, errors, 0, 100)
+		"launch_impulse", "clearance_impulse":
+			if typeof(raw) != TYPE_ARRAY or raw.size() != 2:
+				errors.append("%s must contain two numbers." % path)
+				return null
+			return [
+				_read_finite_number(raw[0], path + "[0]", errors, 0.0, 10000.0),
+				_read_finite_number(raw[1], path + "[1]", errors, -10000.0, 10000.0),
+			]
+	var minimum := -10000.0 if key == "shove_vertical_impulse" else 0.0
+	var maximum := 10000.0
+	if key == "swing_angle_degrees":
+		maximum = 180.0
+	elif key == "patrol_speed":
+		maximum = MAX_PATROL_SPEED
+	elif key.ends_with("_time"):
+		minimum = 0.001
+		maximum = 60.0
+	return _read_finite_number(raw, path, errors, minimum, maximum)
 
 
 static func _validate_pressure_plate(
@@ -952,30 +555,15 @@ static func _validate_pressure_plate(
 
 
 static func _read_pressure_plate_rect(
-	object: Dictionary,
-	path: String,
-	canvas_size: Vector2i,
-	errors: Array[String]
+	object: Dictionary, path: String, canvas_size: Vector2i, errors: Array[String]
 ) -> Variant:
 	if not _require_key(object, "rect", path, errors):
 		return null
-	var rect: Variant = _read_int_array(
-		object["rect"], "%s.rect" % path, 4, errors
-	)
+	var rect: Variant = _read_int_array(object["rect"], "%s.rect" % path, 4, errors)
 	if rect == null:
 		return null
 	_validate_rect_bounds(rect, canvas_size, path, errors)
 	_validate_toggle_platform_playfield_bounds(rect, str(object.get("id", "")), errors)
-	if rect[2] < MIN_PRESSURE_PLATE_WIDTH:
-		errors.append(
-			"%s.rect width must be at least %d."
-			% [path, MIN_PRESSURE_PLATE_WIDTH]
-		)
-	if rect[3] != PRESSURE_PLATE_HEIGHT:
-		errors.append(
-			"%s.rect height must be exactly %d."
-			% [path, PRESSURE_PLATE_HEIGHT]
-		)
 	return rect
 
 
@@ -1071,25 +659,18 @@ static func _validate_point_bounds(
 
 
 static func _validate_radial_playfield_bounds(
-	point: Array,
-	radius: int,
-	object_id: String,
-	errors: Array[String]
+	point: Array, radius: Vector2, object_id: String, errors: Array[String]
 ) -> void:
 	var x: int = point[0]
 	var y: int = point[1]
 	if (
-		x - radius < PLAYFIELD_LEFT
-		or y - radius < PLAYFIELD_TOP
-		or x + radius > PLAYFIELD_RIGHT
-		or y + radius > PLAYFIELD_BOTTOM
+		x - radius.x < PLAYFIELD_LEFT
+		or y - radius.y < PLAYFIELD_TOP
+		or x + radius.x > PLAYFIELD_RIGHT
+		or y + radius.y > PLAYFIELD_BOTTOM
 	):
 		errors.append(
-			(
-				"Object '%s' collision bounds must fit inside "
-				+ "the runtime playfield."
-			)
-			% object_id
+			("Object '%s' collision bounds must fit inside " + "the runtime playfield.") % object_id
 		)
 
 
@@ -1141,59 +722,15 @@ static func _validate_spike_trap_playfield_bounds(
 		)
 
 
-static func _validate_catapult_playfield_bounds(
-	point: Array,
-	object_id: String,
-	errors: Array[String]
-) -> void:
-	var x: int = point[0]
-	var y: int = point[1]
-	var half_height := CATAPULT_SIZE.y / 2
-	if (
-		x < PLAYFIELD_LEFT
-		or y < CATAPULT_MINIMUM_Y
-		or x + CATAPULT_SIZE.x > PLAYFIELD_RIGHT
-		or y + half_height > PLAYFIELD_BOTTOM
-	):
-		errors.append(
-			(
-				"Object '%s' bounds must fit inside "
-				+ "the runtime playfield."
-			)
-			% object_id
-		)
-
-
-static func _validate_vertical_platform_playfield_bounds(
-	point: Array,
-	object_id: String,
-	errors: Array[String]
-) -> void:
-	var corridor := _vertical_platform_corridor_rect(point)
-	if (
-		corridor.position.x < PLAYFIELD_LEFT
-		or corridor.position.y < PLAYFIELD_TOP
-		or corridor.end.x > PLAYFIELD_RIGHT
-		or corridor.end.y > PLAYFIELD_BOTTOM
-	):
-		errors.append("Object '%s' travel must fit inside the runtime playfield." % object_id)
-
-
-static func _clearance_warning_rect(object: Dictionary) -> Rect2:
-	var rect := _mechanism_collision_rect(object)
-	if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-		return rect.grow_side(SIDE_TOP, 1.0)
-	return rect
-
-
 static func _collect_vertical_platform_warnings(
 	objects: Array[Dictionary], warnings: Array[String]
 ) -> void:
+	var headroom := OBJECT_CATALOG.passenger_height(objects) + 1.0
 	for lift_index in objects.size():
 		var lift: Dictionary = objects[lift_index]
 		if lift["type"] != OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			continue
-		var clearance := _clearance_warning_rect(lift)
+		var clearance := _lift_clearance(lift, headroom)
 		if clearance.position.y < PLAYFIELD_TOP:
 			warnings.append(
 				(
@@ -1203,62 +740,37 @@ static func _collect_vertical_platform_warnings(
 			)
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
+			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
+				continue
 			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
 				continue
-			var other_rect := _clearance_warning_rect(other)
-			if other_rect.has_area() and _rects_overlap_strictly(clearance, other_rect):
+			var other_rect := _mechanism_collision_rect(other, headroom)
+			if other_rect.has_area() and clearance.intersects(other_rect):
 				var message := "Vertical platform '%s' clearance corridor overlaps %s '%s'."
 				message += " Passengers may get stuck."
 				warnings.append(message % [lift["id"], other["type"], other["id"]])
 
 
 static func _validate_spike_trap_placements(
-	objects: Array[Dictionary],
-	errors: Array[String]
+	objects: Array[Dictionary], errors: Array[String]
 ) -> void:
+	var height := OBJECT_CATALOG.passenger_height(objects)
 	for spike_index in objects.size():
 		var spike: Dictionary = objects[spike_index]
 		if spike["type"] != OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 			continue
-		var values: Array = spike["rect"]
-		var spike_rect := Rect2(
-			float(values[0]),
-			float(values[1]),
-			float(values[2]),
-			float(values[3])
-		)
+		var spike_rect := OBJECT_CATALOG.object_rect(spike)
 		for other_index in objects.size():
-			if other_index == spike_index:
-				continue
 			var other: Dictionary = objects[other_index]
-			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-				var point: Array = other["position"]
-				if OBJECT_CATALOG.spikes_on_lift(spike_rect, Vector2(point[0], point[1])):
-					continue
-			var other_rect := Rect2()
-			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-				if other_index < spike_index:
-					continue
-				var other_values: Array = other["rect"]
-				other_rect = Rect2(
-					float(other_values[0]),
-					float(other_values[1]),
-					float(other_values[2]),
-					float(other_values[3])
-				)
-			else:
-				other_rect = _mechanism_collision_rect(other)
-			if (
-				other_rect.size == Vector2.ZERO
-				or not _rects_overlap_strictly(spike_rect, other_rect)
-			):
+			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP and other_index <= spike_index:
 				continue
-			errors.append(
-				(
-					"Spike trap '%s' overlaps %s '%s'."
+			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+				if OBJECT_CATALOG.spikes_on_lift(spike_rect, OBJECT_CATALOG.object_rect(other)):
+					continue
+			if spike_rect.intersects(_mechanism_collision_rect(other, height)):
+				errors.append(
+					"Spike trap '%s' overlaps %s '%s'." % [spike["id"], other["type"], other["id"]]
 				)
-				% [spike["id"], other["type"], other["id"]]
-			)
 
 
 static func _validate_links(
@@ -1396,113 +908,50 @@ static func _validate_target_claims(
 		)
 
 
-static func _validate_actor_placements(
-	objects: Array[Dictionary],
-	errors: Array[String]
-) -> void:
-	var solids: Array[Dictionary] = []
-	var lift_sweeps: Array[Dictionary] = []
-	var spike_traps: Array[Dictionary] = []
+static func _initial_obstacles(objects: Array[Dictionary]) -> Array[Dictionary]:
+	var obstacles: Array[Dictionary] = []
 	for object: Dictionary in objects:
-		var support := _support_definition(object)
-		if not support.is_empty():
-			solids.append(support)
+		if _is_support(object) or object["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
+			var kind: String = object["type"]
+			if kind == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
+				kind = "spike trap"
+			(
+				obstacles
+				. append(
+					{
+						"name": "%s '%s'" % [kind, object["id"]],
+						"bounds": OBJECT_CATALOG.object_rect(object),
+					}
+				)
+			)
 		if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-			lift_sweeps.append(
-				{
-					"id": object["id"],
-					"rect": _vertical_platform_future_sweep_rect(
-						object["position"]
-					),
-				}
+			(
+				obstacles
+				. append(
+					{
+						"name": "vertical platform '%s' future sweep" % object["id"],
+						"bounds": _vertical_platform_future_sweep_rect(object),
+					}
+				)
 			)
-		elif object["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-			spike_traps.append(object)
+	return obstacles
 
+
+static func _validate_actor_placements(objects: Array[Dictionary], errors: Array[String]) -> void:
+	var obstacles := _initial_obstacles(objects)
 	for object: Dictionary in objects:
-		var object_type: String = object["type"]
-		if not OBJECT_CATALOG.has_actor_half_extents(object_type):
+		if not OBJECT_CATALOG.has_actor_half_extents(object["type"]):
 			continue
-
-		var position_values: Array = object["position"]
-		var origin := Vector2(
-			float(position_values[0]),
-			float(position_values[1])
-		)
-		var half_extents := Vector2(
-			OBJECT_CATALOG.actor_half_extents(object_type)
-		)
-		var actor_rect := Rect2(
-			origin - half_extents,
-			half_extents * 2.0
-		)
-		if (
-			actor_rect.position.x < PLAYFIELD_LEFT
-			or actor_rect.position.y < PLAYFIELD_TOP
-			or actor_rect.end.x > PLAYFIELD_RIGHT
-			or actor_rect.end.y > PLAYFIELD_BOTTOM
-		):
+		var actor_rect := OBJECT_CATALOG.object_rect(object)
+		if not PLAYFIELD.encloses(actor_rect):
 			errors.append(
-				(
-					"Object '%s' collision bounds must fit inside "
-					+ "the runtime playfield."
-				)
-				% object["id"]
+				"Object '%s' collision bounds must fit inside the runtime playfield." % object["id"]
 			)
-
-		for solid: Dictionary in solids:
-			var rect_values: Array = solid["rect"]
-			var rect := Rect2(
-				float(rect_values[0]),
-				float(rect_values[1]),
-				float(rect_values[2]),
-				float(rect_values[3])
-			)
-			if _rects_overlap_strictly(actor_rect, rect):
+		for obstacle: Dictionary in obstacles:
+			if actor_rect.intersects(obstacle["bounds"]):
 				errors.append(
-					(
-						"Object '%s' collision bounds overlap "
-						+ "%s '%s'."
-					)
-					% [object["id"], solid["type"], solid["id"]]
+					"Object '%s' collision bounds overlap %s." % [object["id"], obstacle["name"]]
 				)
-
-		for sweep: Dictionary in lift_sweeps:
-			var sweep_rect: Rect2 = sweep["rect"]
-			if _rects_overlap_strictly(actor_rect, sweep_rect):
-				errors.append(
-					(
-						"Object '%s' collision bounds overlap "
-						+ "vertical platform '%s' future sweep."
-					)
-					% [object["id"], sweep["id"]]
-				)
-
-		for spike: Dictionary in spike_traps:
-			var spike_values: Array = spike["rect"]
-			var spike_rect := Rect2(
-				float(spike_values[0]),
-				float(spike_values[1]),
-				float(spike_values[2]),
-				float(spike_values[3])
-			)
-			if _rects_overlap_strictly(actor_rect, spike_rect):
-				errors.append(
-					(
-						"Object '%s' collision bounds overlap "
-						+ "spike trap '%s'."
-					)
-					% [object["id"], spike["id"]]
-				)
-
-
-static func _rects_overlap_strictly(first: Rect2, second: Rect2) -> bool:
-	return (
-		first.position.x < second.end.x
-		and first.end.x > second.position.x
-		and first.position.y < second.end.y
-		and first.end.y > second.position.y
-	)
 
 
 static func _collect_warnings(
@@ -1517,18 +966,8 @@ static func _collect_warnings(
 			for target_id in OBJECT_CATALOG.link_target_ids(object):
 				targeted_platforms[target_id] = true
 			continue
-		var support := _support_definition(object)
-		if support.is_empty():
-			continue
-		var values: Array = support["rect"]
-		solids.append(
-			Rect2(
-				float(values[0]),
-				float(values[1]),
-				float(values[2]),
-				float(values[3])
-			)
-		)
+		if _is_support(object):
+			solids.append(OBJECT_CATALOG.object_rect(object))
 
 	for object: Dictionary in objects:
 		var object_type: String = object["type"]
@@ -1537,7 +976,7 @@ static func _collect_warnings(
 
 		var values: Array = object["position"]
 		var origin := Vector2(float(values[0]), float(values[1]))
-		var half_extents := Vector2(OBJECT_CATALOG.actor_half_extents(object_type))
+		var half_extents := OBJECT_CATALOG.object_size(object) * 0.5
 		var actor_left := origin.x - half_extents.x
 		var actor_right := origin.x + half_extents.x
 		var actor_bottom := origin.y + half_extents.y
@@ -1606,158 +1045,32 @@ static func _collect_warnings(
 	return warnings
 
 
-static func _vertical_platform_corridor_rect(point: Array) -> Rect2:
-	return Rect2(
-		Vector2(
-			float(point[0]) - VERTICAL_PLATFORM_SIZE.x * 0.5,
-			float(point[1]) - VERTICAL_PLATFORM_SIZE.y * 0.5
-		),
-		Vector2(
-			VERTICAL_PLATFORM_SIZE.x,
-			VERTICAL_PLATFORM_SIZE.y + VERTICAL_PLATFORM_TRAVEL
-		)
+static func _vertical_platform_future_sweep_rect(object: Dictionary) -> Rect2:
+	var rect := OBJECT_CATALOG.object_rect(object)
+	rect.position.y = rect.end.y
+	rect.size.y = OBJECT_CATALOG.LIFT_TRAVEL
+	return rect
+
+
+static func _lift_clearance(object: Dictionary, height: float) -> Rect2:
+	return OBJECT_CATALOG.object_rect(object).grow_individual(
+		0.0, height, 0.0, OBJECT_CATALOG.LIFT_TRAVEL
 	)
 
 
-static func _vertical_platform_future_sweep_rect(point: Array) -> Rect2:
-	return Rect2(
-		Vector2(
-			float(point[0]) - VERTICAL_PLATFORM_SIZE.x * 0.5,
-			float(point[1]) + VERTICAL_PLATFORM_SIZE.y * 0.5
-		),
-		Vector2(
-			VERTICAL_PLATFORM_SIZE.x,
-			VERTICAL_PLATFORM_TRAVEL
-		)
-	)
-
-
-static func _vertical_platform_passenger_clearance_rect(
-	point: Array
-) -> Rect2:
-	var player_height := (
-		int(OBJECT_CATALOG.actor_half_extents(OBJECT_CATALOG.TYPE_PLAYER_SPAWN).y) * 2
-	)
-	return Rect2(
-		Vector2(
-			float(point[0]) - VERTICAL_PLATFORM_SIZE.x * 0.5,
-			(
-				float(point[1])
-				- VERTICAL_PLATFORM_SIZE.y * 0.5
-				- player_height
-			)
-		),
-		Vector2(
-			VERTICAL_PLATFORM_SIZE.x,
-			(
-				VERTICAL_PLATFORM_SIZE.y
-				+ VERTICAL_PLATFORM_TRAVEL
-				+ player_height
-			)
-		)
-	)
-
-
-static func _mechanism_collision_rect(object: Dictionary) -> Rect2:
-	var object_type: String = object["type"]
-	if (
-		object_type == OBJECT_CATALOG.TYPE_SOLID_RECT
-		or object_type == OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
-		or object_type == OBJECT_CATALOG.TYPE_TOGGLE_WALL
-		or object_type == OBJECT_CATALOG.TYPE_PRESSURE_PLATE
-	):
-		var values: Array = object["rect"]
-		return Rect2(
-			float(values[0]),
-			float(values[1]),
-			float(values[2]),
-			float(values[3])
-		)
-	if object_type == OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
-		var support := _support_definition(object)
-		var values: Array = support["rect"]
-		return Rect2(
-			float(values[0]),
-			float(values[1]),
-			float(values[2]),
-			float(values[3])
-		)
-	if object_type == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-		return _vertical_platform_passenger_clearance_rect(
-			object["position"]
-		)
+static func _mechanism_collision_rect(object: Dictionary, height: float) -> Rect2:
+	if object["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		return _lift_clearance(object, height)
+	if object.has("rect") or object["type"] == OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
+		return OBJECT_CATALOG.object_rect(object)
 	return Rect2()
 
 
-static func _support_definition(object: Dictionary) -> Dictionary:
-	var object_type: String = object["type"]
-	if object_type == OBJECT_CATALOG.TYPE_SOLID_RECT:
-		return object
-	if (
-		(
-			object_type == OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
-			or object_type == OBJECT_CATALOG.TYPE_TOGGLE_WALL
-		)
-		and bool(object["starts_active"])
-	):
-		return object
-	if object_type == OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
-		var position: Array = object["position"]
-		return {
-			"id": object["id"],
-			"type": object_type,
-			"rect": [
-				position[0],
-				position[1] - CATAPULT_SIZE.y / 2,
-				CATAPULT_SIZE.x,
-				CATAPULT_SIZE.y,
-			],
-		}
-	if object_type == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-		var position: Array = object["position"]
-		return {
-			"id": object["id"],
-			"type": object_type,
-			"rect": [
-				position[0] - VERTICAL_PLATFORM_SIZE.x / 2,
-				position[1] - VERTICAL_PLATFORM_SIZE.y / 2,
-				VERTICAL_PLATFORM_SIZE.x,
-				VERTICAL_PLATFORM_SIZE.y,
-			],
-		}
-	return {}
-
-
-static func _read_behavior_preset(
-	object: Dictionary,
-	path: String,
-	errors: Array[String]
-) -> String:
-	if not object.has("behavior_preset"):
-		return DEFAULT_BEHAVIOR_PRESET
-
-	var raw: Variant = object["behavior_preset"]
-	if typeof(raw) != TYPE_STRING:
-		errors.append(
-			"%s.behavior_preset must be a string." % path
-		)
-		return DEFAULT_BEHAVIOR_PRESET
-
-	var preset := String(raw)
-	if not LEVEL_BEHAVIOR_PRESETS.is_valid_preset(preset):
-		errors.append(
-			(
-				"%s.behavior_preset must be one of %s; got '%s'."
-				% [
-					path,
-					LEVEL_BEHAVIOR_PRESETS.preset_names(),
-					preset,
-				]
-			)
-		)
-		return DEFAULT_BEHAVIOR_PRESET
-
-	return preset
+static func _is_support(object: Dictionary) -> bool:
+	return (
+		OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.SUPPORT)
+		and object.get("starts_active", true)
+	)
 
 
 static func _read_boolean(

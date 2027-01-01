@@ -63,8 +63,7 @@
 		{
 			"id": "shooter",
 			"type": "shooter_enemy",
-			"position": [820, 460],
-			"behavior_preset": "standard"
+			"position": [820, 460]
 		},
 		{
 			"id": "spikes",
@@ -119,29 +118,25 @@
 			"id": "shove",
 			"type": "shove_enemy",
 			"position": [720, 60],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		},
 		{
 			"id": "shove_3",
 			"type": "shove_enemy",
 			"position": [760, 80],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		},
 		{
 			"id": "shove_8",
 			"type": "shove_enemy",
 			"position": [700, 60],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		},
 		{
 			"id": "shove_9",
 			"type": "shove_enemy",
 			"position": [740, 80],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		},
 		{
 			"id": "double_jump",

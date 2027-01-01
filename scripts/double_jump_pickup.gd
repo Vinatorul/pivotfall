@@ -19,6 +19,10 @@ var base_visual_scale := Vector2.ONE
 var base_glow_color := Color.WHITE
 
 
+func configure_size(dimensions: Vector2) -> void:
+	$Visual.scale *= ActorGeometry.resize_sensor($CollisionShape2D, dimensions)
+
+
 func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	base_visual_position = visual.position
