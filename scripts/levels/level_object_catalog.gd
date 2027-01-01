@@ -14,6 +14,7 @@ const TYPE_TOGGLE_PLATFORM: String = "toggle_platform"
 const TYPE_TOGGLE_WALL: String = "toggle_wall"
 const TYPE_PRESSURE_PLATE: String = "pressure_plate"
 const TYPE_HINGE: String = "hinge"
+const VERTICAL_PLATFORM_SIZE := Vector2i(80, 20)
 
 enum Category {
 	RECT,
@@ -155,6 +156,15 @@ static func has_actor_half_extents(type_id: String) -> bool:
 
 static func actor_half_extents(type_id: String) -> Vector2i:
 	return _ACTOR_HALF_EXTENTS.get(type_id, Vector2i.ZERO)
+
+
+static func spikes_on_lift(spikes: Rect2, lift_center: Vector2) -> bool:
+	var half_size := Vector2(VERTICAL_PLATFORM_SIZE) * 0.5
+	return (
+		spikes.end.y == lift_center.y - half_size.y
+		and spikes.position.x >= lift_center.x - half_size.x
+		and spikes.end.x <= lift_center.x + half_size.x
+	)
 
 
 static func _actor_types() -> Array[String]:

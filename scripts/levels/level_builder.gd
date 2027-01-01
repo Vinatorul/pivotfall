@@ -122,6 +122,8 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 	for placement: Dictionary in placements:
 		var parent := placement["parent"] as Node
 		var node := placement["node"] as Node
+		if node is SpikeTrap:
+			parent = _spike_parent(node, objects_by_id, parent)
 		parent.add_child(node)
 
 	return {
@@ -129,6 +131,16 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 		"errors": [] as Array[String],
 		"objects": objects_by_id,
 	}
+
+
+static func _spike_parent(spike: SpikeTrap, objects_by_id: Dictionary, geometry: Node) -> Node:
+	var rect := Rect2(spike.position - spike.trap_size * 0.5, spike.trap_size)
+	for node: Node in objects_by_id.values():
+		var lift := node as VerticalPlatform
+		if lift != null and LEVEL_OBJECT_CATALOG.spikes_on_lift(rect, lift.position):
+			spike.position -= lift.position
+			return lift.get_node("Platform")
+	return geometry
 
 
 static func _create_object(definition: Dictionary) -> Dictionary:

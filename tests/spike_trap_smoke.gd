@@ -26,6 +26,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_schema_and_round_trip()
+	_test_lift_spike_bounds()
+	await _test_spike_surfaces()
+	await _cleanup_current_scene()
 	await _test_builder_and_player_hazard()
 	await _cleanup_current_scene()
 	await _test_all_enemy_types_and_clear()
@@ -147,6 +150,135 @@ func _test_schema_and_round_trip() -> void:
 		spike_overlap,
 		"overlaps spike_trap 'spikes_2'",
 		"two overlapping spike_traps"
+	)
+
+
+func _test_lift_spike_bounds() -> void:
+	var level := _make_level()
+	level["objects"].append({"id": "lift", "type": "vertical_platform", "position": [460, 260]})
+	var spikes := _object_by_id(level, "spikes")
+	spikes["rect"] = [420, 230, 80, 20]
+	var encoded := LEVEL_DATA_CODEC.encode(level)
+	_expect(encoded["ok"], "A flush strip on the lift must be exportable.")
+	if encoded["ok"]:
+		var decoded := LEVEL_DATA_CODEC.decode_text(encoded["text"])
+		_expect(
+			decoded["ok"] and _object_by_id(decoded["data"], "spikes") == spikes,
+			"Lift spikes changed during JSON round trip."
+		)
+	for rect: Array in [
+		[419, 230, 80, 20],
+		[421, 230, 80, 20],
+		[420, 229, 80, 20],
+		[420, 231, 80, 20],
+		[420, 366, 80, 20],
+	]:
+		spikes["rect"] = rect
+		_expect_invalid_with(
+			level, "overlaps vertical_platform 'lift'", "misplaced spikes %s" % [rect]
+		)
+
+
+func _test_spike_surfaces() -> void:
+	var editor := EDITOR_SCENE.instantiate() as LevelEditor
+	root.add_child(editor)
+	current_scene = editor
+	await process_frame
+	_draw_spikes(editor, Vector2(560, 480), Vector2(400, 480), [400, 480, 160, 20])
+	editor.draft.undo()
+	editor.draft.add_object({"id": "lift", "type": "vertical_platform", "position": [480, 300]})
+	editor.draft.add_object(
+		{"id": "step", "type": "solid_rect", "rect": [200, 307, 160, 20], "one_way": true}
+	)
+	editor.draft.add_object(
+		{
+			"id": "bridge",
+			"type": "toggle_platform",
+			"rect": [660, 315, 80, 20],
+			"starts_active": false
+		}
+	)
+	_draw_spikes(editor, Vector2(640, 500), Vector2(640, 500), [640, 476, 120, 20])
+	_draw_spikes(editor, Vector2(300, 316), Vector2(220, 316), [220, 287, 80, 20])
+	_draw_spikes(editor, Vector2(700, 315), Vector2(700, 315), [660, 295, 80, 20])
+	_draw_spikes(editor, Vector2(480, 300), Vector2(480, 300), [440, 270, 80, 20])
+	editor.draft.undo()
+	_draw_spikes(editor, Vector2(520, 300), Vector2(480, 300), [480, 270, 40, 20])
+	_test_move_onto_lift(editor)
+	if editor.validation_result["ok"]:
+		await _test_moving_spikes(editor, editor.selected_id)
+
+
+func _draw_spikes(editor: LevelEditor, start: Vector2, end: Vector2, expected: Array) -> void:
+	editor.call("_set_tool", "spike_trap")
+	var canvas := editor.canvas
+	CANVAS_INPUT.press(canvas, start)
+	var destination := CANVAS_INPUT._local_point(canvas, end)
+	if start != end:
+		canvas.call("_update_drag", destination)
+	var preview: Array = canvas.get("_drag_preview_payload")
+	canvas.call("_finish_primary_action", destination)
+	var placed := editor.draft.find_object(editor.selected_id)
+	_expect(
+		preview == expected and placed.get("rect") == expected and editor.validation_result["ok"],
+		(
+			"Expected %s, previewed %s, placed %s. %s"
+			% [expected, preview, placed, editor.validation_result["errors"]]
+		)
+	)
+
+
+func _test_move_onto_lift(editor: LevelEditor) -> void:
+	_draw_spikes(editor, Vector2(440, 180), Vector2(480, 180), [440, 180, 40, 20])
+	var spike_id := editor.selected_id
+	editor.call("_set_tool", "select")
+	CANVAS_INPUT.drag(editor.canvas, Vector2(460, 190), Vector2(460, 300))
+	var moved := editor.draft.find_object(spike_id)
+	_expect(
+		moved["rect"] == [440, 270, 40, 20] and editor.validation_result["ok"],
+		"Moving spikes onto the left half of the lift must preserve their width."
+	)
+
+
+func _test_moving_spikes(editor: LevelEditor, spike_id: String) -> void:
+	editor.call("_start_playtest")
+	await physics_frame
+	var arena := editor.playtest_runtime as LevelRuntimeArena
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	var spikes := arena.get_level_object(spike_id) as SpikeTrap
+	var player := arena.get_level_object("player_start") as Player
+	_expect(spikes.global_position == Vector2(460, 280), "Playtest moved the spikes off the deck.")
+	lift.request_toggle()
+	var checked_motion := false
+	for _frame in 100:
+		await physics_frame
+		if lift.is_moving:
+			checked_motion = true
+			_expect(
+				spikes.global_position.is_equal_approx(
+					lift.platform.global_position + Vector2(-20, -20)
+				),
+				"Spikes did not follow the moving lift."
+			)
+		if lift.is_lowered:
+			break
+	_expect(checked_motion and spikes.global_position == Vector2(460, 416), "Wrong lower stop.")
+	player.global_position = Vector2(460, 280)
+	player.velocity = Vector2.ZERO
+	await _check_rising_spikes(lift, player)
+	editor.call("_stop_playtest")
+	await process_frame
+
+
+func _check_rising_spikes(lift: VerticalPlatform, player: Player) -> void:
+	lift.request_toggle()
+	for _frame in 60:
+		await physics_frame
+		if player.is_defeated:
+			break
+	_expect(
+		lift.is_moving and player.is_defeated and player.defeat_cause == Player.DefeatCause.HAZARD,
+		"Player must cross the former spike position safely and die on the rising lift."
 	)
 
 
