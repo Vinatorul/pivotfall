@@ -221,6 +221,9 @@ func _test_invalid_imports(editor: LevelEditor) -> void:
 func _test_new_import(editor: LevelEditor) -> void:
 	var level_id := _new_level_id("new_import")
 	var data := _make_level(level_id, "FRIEND LEVEL")
+	var lift := {"id": "lift", "type": "vertical_platform", "position": [360, 280]}
+	lift["travel_direction"] = "right"
+	data["objects"].append(lift)
 	var shared_file_name := "friend_[color=red]level.json"
 	queued_import_result = _import_result(data, shared_file_name)
 	editor.import_button.pressed.emit()

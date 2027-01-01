@@ -196,6 +196,8 @@ static func _configure_point_object(node: Node2D, definition: Dictionary) -> voi
 	var type: String = definition["type"]
 	node.position = _vector_from(definition["position"])
 	node.call("configure_size", LEVEL_OBJECT_CATALOG.object_size(definition))
+	if type == LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		(node as VerticalPlatform).travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)
 	if type == LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 		(node as PatrolEnemy).patrol_speed = float(definition["speed"])
 	if type in [LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY, LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY]:

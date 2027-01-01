@@ -86,6 +86,8 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 	if object.get("shoot_through") == false:
 		object.erase("shoot_through")
 	if object["type"] == LevelObjectCatalog.TYPE_VERTICAL_PLATFORM:
+		if object.get("travel_direction") == "down":
+			object.erase("travel_direction")
 		_move_lift_spikes(next["objects"], _data["objects"][index], object)
 	next["objects"][index] = object
 	return _apply(next)
