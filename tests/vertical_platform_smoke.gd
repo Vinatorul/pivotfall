@@ -1297,32 +1297,41 @@ func _test_editor_horizontal_lift() -> void:
 	var editor := EDITOR_SCENE.instantiate() as LevelEditor
 	root.add_child(editor)
 	current_scene = editor
-	editor.draft.replace(_make_bounds_level([888, 394]))
+	var data := _make_bounds_level([888, 394])
+	data["objects"].append({"id": "spikes", "type": "spike_trap", "rect": [848, 364, 80, 20]})
+	editor.draft.replace(data)
 	editor._select_object("lift_1")
 	await process_frame
 	await _choose_lift_direction(editor, "right")
-	var lift := editor.draft.find_object("lift_1")
-	_expect(
-		(
-			lift.get("travel_direction") == "right"
-			and lift["position"] == [752, 394]
-			and "ВПРАВО" in editor.inspector_hint.text
-			and editor.canvas._hit_test(Vector2(888, 394)) == lift
-			and editor.canvas._hit_test(Vector2(752, 500)).is_empty()
-		),
-		"Rightward travel did not update the inspector, origin and canvas together."
-	)
+	_check_rightward_lift_at_edge(editor)
 	editor._undo()
-	_expect(not editor.draft.is_dirty(), "Undo did not restore the original vertical lift.")
+	_expect(not editor.draft.is_dirty(), "Undo did not restore the vertical lift and its spikes.")
 	editor._redo()
 	await process_frame
+	_check_rightward_lift_at_edge(editor)
 	await _choose_lift_direction(editor, "left")
-	lift = editor.draft.find_object("lift_1")
+	var lift := editor.draft.find_object("lift_1")
 	_expect(editor.canvas._hit_test(Vector2(616, 394)) == lift, "Missing leftward corridor.")
 	await _choose_lift_direction(editor, "down")
 	lift = editor.draft.find_object("lift_1")
 	_expect(not lift.has("travel_direction"), "Vertical lift lost its compact representation.")
 	await _cleanup_current_scene()
+
+
+func _check_rightward_lift_at_edge(editor: LevelEditor) -> void:
+	var lift := editor.draft.find_object("lift_1")
+	_expect(
+		(
+			lift.get("travel_direction") == "right"
+			and lift["position"] == [752, 394]
+			and editor.draft.find_object("spikes")["rect"] == [712, 364, 80, 20]
+			and editor.validation_result["ok"]
+			and "ВПРАВО" in editor.inspector_hint.text
+			and editor.canvas._hit_test(Vector2(888, 394)) == lift
+			and editor.canvas._hit_test(Vector2(752, 500)).is_empty()
+		),
+		"Changing direction at the edge should move the lift and its spikes together."
+	)
 
 
 func _choose_lift_direction(editor: LevelEditor, direction: String) -> void:

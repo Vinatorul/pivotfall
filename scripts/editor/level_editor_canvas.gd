@@ -828,22 +828,26 @@ func _draw_vertical_platform(
 	if show_preview:
 		var target := COLOR_VERTICAL_TARGET
 		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
-		_draw_destination_spikes(upper, lower.position - upper.position, view_rect, alpha)
+		_draw_lift_spikes(object, upper, view_rect, alpha)
 	_draw_vertical_platform_body(upper, view_rect, alpha)
 	if show_preview:
 		_draw_lift_direction_arrow(position, lower.get_center(), view_rect, alpha)
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
 
 
-func _draw_destination_spikes(deck: Rect2, offset: Vector2, view_rect: Rect2, alpha: float) -> void:
+func _draw_lift_spikes(lift: Dictionary, upper: Rect2, view_rect: Rect2, alpha: float) -> void:
+	var source := LEVEL_OBJECT_CATALOG.object_rect(_find_object(lift["id"]))
+	var offset := LEVEL_OBJECT_CATALOG.lift_offset(lift)
 	for object: Variant in _objects():
 		if not object is Dictionary or object.get("type") != TOOL_SPIKE_TRAP:
 			continue
 		if _payload_for_object(object) == null:
 			continue
-		if not LEVEL_OBJECT_CATALOG.spikes_on_lift(LEVEL_OBJECT_CATALOG.object_rect(object), deck):
+		var values := LEVEL_OBJECT_CATALOG.moved_lift_spikes(object, source, upper)
+		if values.is_empty():
 			continue
-		var values: Array = object["rect"].duplicate()
+		if source != upper:
+			_draw_spike_trap(values, view_rect, alpha)
 		values[0] += int(offset.x)
 		values[1] += int(offset.y)
 		_draw_spike_trap(values, view_rect, alpha * VERTICAL_PLATFORM_PASSENGER_ALPHA)
@@ -1727,7 +1731,7 @@ func _rect_from_drag(start: Vector2, current: Vector2) -> Array:
 	return [roundi(origin.x), roundi(origin.y), roundi(dimensions.x), roundi(dimensions.y)]
 
 
-func _spike_surface_at(point: Vector2) -> Rect2:
+func _spike_surface_at(point: Vector2) -> Dictionary:
 	for object: Variant in _objects():
 		if not object is Dictionary:
 			continue
@@ -1740,21 +1744,24 @@ func _spike_surface_at(point: Vector2) -> Rect2:
 			continue
 		var surface := LEVEL_OBJECT_CATALOG.object_rect(object)
 		if surface.grow_side(SIDE_TOP, DEFAULT_SPIKE_TRAP_SIZE.y).has_point(point):
-			return surface
-	return Rect2()
+			return object
+	return {}
 
 
 func _snap_spikes(rect: Array, point: Vector2) -> Array:
 	var drawing := _drag_kind == TOOL_SPIKE_TRAP and _drag_moved
 	if drawing:
 		point.x = clampf(point.x, rect[0], rect[0] + rect[2] - 1)
-	var surface := _spike_surface_at(point)
+	var support := _spike_surface_at(point)
+	if support.is_empty():
+		return rect
+	var surface := LEVEL_OBJECT_CATALOG.object_rect(support)
 	var left := ceili(surface.position.x)
 	var right := floori(surface.end.x)
 	if right <= left:
 		return rect
 	var width := mini(rect[2], right - left)
-	if _drag_kind == TOOL_SELECT and width != rect[2]:
+	if _drag_kind == TOOL_SELECT and width != rect[2] and support["type"] != TOOL_VERTICAL_PLATFORM:
 		return rect
 	var x := clampi(rect[0], left, right - width)
 	if drawing:

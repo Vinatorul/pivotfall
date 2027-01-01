@@ -1142,7 +1142,8 @@ func _refresh_inspector_hint() -> void:
 		var direction: String = LIFT_DIRECTION_LABELS[selected.get("travel_direction", "down")]
 		inspector_hint.text = (
 			"ХОД %s НА %d PX\n" % [direction, LEVEL_OBJECT_CATALOG.LIFT_TRAVEL]
-			+ "Стрелка показывает путь от первой остановки ко второй."
+			+ "Стрелка показывает путь ко второй остановке.\n"
+			+ "Инструментом K можно поставить шипы прямо на лифт."
 		)
 		inspector_hint.modulate = Color(0.439, 0.827, 0.816)
 		return
@@ -1156,7 +1157,8 @@ func _refresh_inspector_hint() -> void:
 	if selected.get("type", "") == TOOL_SPIKE_TRAP:
 		inspector_hint.text = (
 			"СМЕРТЕЛЬНАЯ ЛОВУШКА\n"
-			+ "Не является опорой и не блокирует выстрелы."
+			+ "Не является опорой и не блокирует выстрелы.\n"
+			+ "Q — перетащить шипы на лифт. Если полоса шире лифта, она станет короче."
 		)
 		inspector_hint.modulate = Color(0.961, 0.306, 0.267)
 		return
