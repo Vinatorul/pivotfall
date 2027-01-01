@@ -40,8 +40,7 @@
 		{
 			"id": "shooter",
 			"type": "shooter_enemy",
-			"position": [760, 220],
-			"behavior_preset": "standard"
+			"position": [760, 220]
 		},
 		{
 			"id": "patrol",
@@ -67,8 +66,7 @@
 			"id": "shove_2",
 			"type": "shove_enemy",
 			"position": [500, 200],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		},
 		{
 			"id": "bridge_2",
@@ -80,8 +78,7 @@
 			"id": "shove",
 			"type": "shove_enemy",
 			"position": [500, 280],
-			"direction": -1,
-			"behavior_preset": "standard"
+			"direction": -1
 		}
 	]
 }

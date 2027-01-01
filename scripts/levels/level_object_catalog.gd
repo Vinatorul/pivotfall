@@ -86,6 +86,97 @@ const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
 	TYPE_SHOVE_ENEMY: Vector2i(16, 19),
 	TYPE_SHOOTER_ENEMY: Vector2i(17, 19),
 }
+const LIFT_TRAVEL := 136.0
+const CATAPULT_CLEARANCE := 52.0
+const _POINT_SIZES := {
+	TYPE_CATAPULT_PLATFORM: Vector2(180, 20),
+	TYPE_VERTICAL_PLATFORM: Vector2(80, 20),
+	TYPE_DOUBLE_JUMP_PICKUP: Vector2(24, 24),
+	TYPE_HINGE: Vector2(36, 36),
+}
+const _BEHAVIOR_DEFAULTS := {
+	TYPE_SHOVE_ENEMY:
+	{
+		"patrol_speed": 55.0,
+		"detection_range": 180.0,
+		"vertical_detection_tolerance": 48.0,
+		"telegraph_time": 0.5,
+		"lunge_speed": 420.0,
+		"lunge_time": 0.28,
+		"recovery_time": 0.55,
+		"shove_horizontal_impulse": 520.0,
+		"shove_vertical_impulse": -140.0,
+	},
+	TYPE_SHOOTER_ENEMY:
+	{
+		"line_length": 900.0,
+		"aim_time": 0.7,
+		"aim_lock_time": 0.23,
+		"cooldown_time": 1.3,
+		"muzzle_flash_time": 0.1,
+	},
+	TYPE_CATAPULT_PLATFORM:
+	{
+		"launch_impulse": [700.0, -280.0],
+		"launch_direction": 1,
+		"swing_angle_degrees": 55.0,
+		"warning_time": 0.3,
+		"swing_out_time": 0.18,
+		"swing_hold_time": 0.08,
+		"return_time": 0.28,
+		"clearance_time": 0.1,
+		"clearance_attempts": 2,
+		"clearance_impulse": [420.0, -360.0],
+	},
+}
+
+
+static func behavior(object: Dictionary) -> Dictionary:
+	var defaults: Dictionary = _BEHAVIOR_DEFAULTS.get(object.get("type", ""), {})
+	var values := {}
+	for key: String in defaults:
+		values[key] = object.get(key, defaults[key])
+	return values
+
+
+static func object_size(object: Dictionary) -> Vector2:
+	if object.has("rect"):
+		var rect: Array = object["rect"]
+		return Vector2(rect[2], rect[3])
+	if object.has("size"):
+		var dimensions: Array = object["size"]
+		return Vector2(dimensions[0], dimensions[1])
+	var type_id: String = object.get("type", "")
+	if has_actor_half_extents(type_id):
+		return Vector2(actor_half_extents(type_id)) * 2.0
+	return _POINT_SIZES.get(type_id, Vector2.ZERO)
+
+
+static func object_rect(object: Dictionary) -> Rect2:
+	var dimensions := object_size(object)
+	if object.has("rect"):
+		var rect: Array = object["rect"]
+		return Rect2(Vector2(rect[0], rect[1]), dimensions)
+	var point: Array = object["position"]
+	var offset := dimensions * 0.5
+	if object["type"] == TYPE_CATAPULT_PLATFORM:
+		offset.x = 0.0
+	return Rect2(Vector2(point[0], point[1]) - offset, dimensions)
+
+
+static func passenger_height(objects: Array) -> float:
+	var height := 0.0
+	for object: Dictionary in objects:
+		if has_actor_half_extents(object["type"]):
+			height = maxf(height, object_size(object).y)
+	return height if height > 0 else actor_half_extents(TYPE_PLAYER_SPAWN).y * 2.0
+
+
+static func point_clearance(object: Dictionary) -> Vector2:
+	var half_size := object_size(object) * 0.5
+	if object["type"] == TYPE_DOUBLE_JUMP_PICKUP:
+		return (half_size * 1.05 + Vector2(2, 2)).ceil()
+	return half_size
 
 
 static func supported_types() -> Array[String]:

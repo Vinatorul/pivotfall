@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload("res://scenes/level_runtime_arena.tscn")
 const LEVEL_DATA_CODEC := preload(
@@ -233,7 +234,7 @@ func _test_builtin_schema_and_preview() -> void:
 		and LevelEditorCanvas.clamp_vertical_platform_position(
 			Vector2(1000, 1000)
 		).is_equal_approx(Vector2(888, 394)),
-		"Lift editor geometry, travel preset, or clamp drifted."
+		"Lift editor geometry, travel distance, or clamp drifted."
 	)
 
 
@@ -456,7 +457,7 @@ func _test_builder_forward_reference() -> void:
 			[Vector2(250, 468), Vector2(460, 330)]
 		)
 		and arena.enemies_remaining == 1,
-		"Builder lift preset, geometry, link, or parent drifted."
+		"Builder lift settings, geometry, link, or parent drifted."
 	)
 	await _cleanup_current_scene()
 
@@ -683,7 +684,8 @@ func _test_editor_vertical_slice() -> void:
 	await process_frame
 	var x_editor := _find_property_editor(editor, "X")
 	var y_editor := _find_property_editor(editor, "Y")
-	var size_value := _find_property_editor(editor, "SIZE")
+	var width := _find_property_editor(editor, "WIDTH")
+	var height := _find_property_editor(editor, "HEIGHT")
 	var travel_value := _find_property_editor(editor, "TRAVEL")
 	_expect(
 		editor.source_label == "ПРИМЕР"
@@ -691,7 +693,8 @@ func _test_editor_vertical_slice() -> void:
 		and bool(editor.validation_result.get("ok", false))
 		and x_editor is LineEdit
 		and y_editor is LineEdit
-		and size_value is Label
+		and width is LineEdit and width.text == "80"
+		and height is LineEdit and height.text == "20"
 		and travel_value is Label
 		and not is_instance_valid(
 			_find_property_editor(editor, "DIRECTION")
@@ -766,12 +769,7 @@ func _test_editor_vertical_slice() -> void:
 		"Physical 9 did not select and reveal the lift tool."
 	)
 
-	editor.canvas.call(
-		"_begin_primary_action",
-		editor.canvas.call(
-			"_logical_point_to_local", Vector2(600, 300), editor.canvas.call("_canvas_view_rect")
-		)
-	)
+	CANVAS_INPUT.press(editor.canvas, Vector2(600, 300))
 	await process_frame
 	var placed_id: String = editor.selected_id
 	var placed := editor.draft.find_object(placed_id)

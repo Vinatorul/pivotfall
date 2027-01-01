@@ -26,6 +26,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_builtin_schema_and_preview()
 	_test_arena_06_builtin_fixture()
+	await _test_custom_shooter()
 	await _test_builder_order_and_real_projectile()
 	await _test_cover_blocks_first_shot()
 	await _test_arena_05_real_clear()
@@ -278,17 +279,8 @@ func _test_builtin_schema_and_preview() -> void:
 	canonical_keys.sort()
 	_expect(
 		bool(normalized["ok"])
-		and canonical_keys == [
-			"behavior_preset",
-			"id",
-			"position",
-			"type",
-		]
-		and canonical_shooter.get("behavior_preset", "") == "standard",
-		(
-			"Shooter schema is not the compact position plus canonical "
-			+ "standard preset contract."
-		)
+		and canonical_keys == ["id", "position", "type"],
+		"Shooter normalization added unexpected default fields."
 	)
 	var canonical_floor := _object_by_id(
 		normalized.get("data", {}),
@@ -320,10 +312,6 @@ func _test_builtin_schema_and_preview() -> void:
 	for invalid_key: String in [
 		"direction",
 		"speed",
-		"line_length",
-		"aim_time",
-		"aim_lock_time",
-		"cooldown_time",
 		"projectile_scene",
 		"projectile_speed",
 		"horizontal_impulse",
@@ -335,17 +323,10 @@ func _test_builtin_schema_and_preview() -> void:
 			"shooter enemy with internal '%s' tuning" % invalid_key
 		)
 
-	for invalid_preset: Variant in ["unknown", 7]:
+	for invalid_time: Variant in [-1, "0.5"]:
 		var invalid_behavior := _make_open_lane_level()
-		_object_by_id(
-			invalid_behavior,
-			"shooter_1"
-		)["behavior_preset"] = invalid_preset
-		_expect_invalid(
-			invalid_behavior,
-			"shooter enemy with invalid behavior preset %s"
-			% str(invalid_preset)
-		)
+		_object_by_id(invalid_behavior, "shooter_1")["aim_time"] = invalid_time
+		_expect_invalid(invalid_behavior, "shooter enemy with invalid aim time")
 
 	var clipped_actor := _make_open_lane_level()
 	_object_by_id(clipped_actor, "shooter_1")["position"] = [48, 450]
@@ -433,7 +414,7 @@ func _test_builtin_schema_and_preview() -> void:
 		and far_preview["line_end"].distance_to(
 			far_preview["muzzle"]
 		) <= 900.01,
-		"Out-of-range preview did not expose the fixed 900 px limit."
+		"Out-of-range preview did not expose the default 900 px limit."
 	)
 	_expect(
 		grazing_preview["blocker_id"] == "grazing_cover"
@@ -445,6 +426,45 @@ func _test_builtin_schema_and_preview() -> void:
 			Vector2(546, 446)
 		) < 0.1,
 		"Close-range shooter preview drifted from the runtime muzzle ray."
+	)
+
+
+func _test_custom_shooter() -> void:
+	var fixture := _make_open_lane_level()
+	var shooter := _object_by_id(fixture, "shooter_1")
+	shooter.merge({"size": [51, 57], "line_length": 160, "aim_time": 0.47})
+	_test_custom_aim_preview(shooter)
+	var arena := await _create_embedded_runtime(fixture)
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Could not load the custom enemy snapshot.")
+		await _cleanup_current_scene()
+		return
+	var enemy := arena.get_level_object("shooter_1") as ShooterEnemy
+	_expect(
+		(
+			is_instance_valid(enemy)
+			and enemy.get_node("CollisionShape2D").shape.size == Vector2(51, 57)
+			and enemy.muzzle.position == Vector2(42, 0)
+			and enemy.line_length == 160
+			and is_equal_approx(enemy.aim_time, 0.47)
+		),
+		"Shooter dimensions or aim settings were lost in the encoded snapshot."
+	)
+	await _cleanup_current_scene()
+
+
+func _test_custom_aim_preview(shooter: Dictionary) -> void:
+	var preview := LevelEditorCanvas.shooter_aim_preview(
+		Vector2(700, 450), Vector2(300, 444), [], shooter
+	)
+	_expect(
+		(
+			not preview["in_range"]
+			and preview["pivot"] == Vector2(700, 444)
+			and preview["muzzle"] == Vector2(658, 444)
+			and preview["line_end"] == Vector2(498, 444)
+		),
+		"Editor ignored the custom shooter dimensions or aim distance."
 	)
 
 
@@ -483,17 +503,10 @@ func _test_builder_order_and_real_projectile() -> void:
 				OBJECT_CATALOG.actor_half_extents(OBJECT_CATALOG.TYPE_SHOOTER_ENEMY)
 			)
 		)
-		and enemy.gun_pivot.position.is_equal_approx(
-			LevelEditorCanvas.SHOOTER_GUN_PIVOT_OFFSET
-		)
-		and enemy.muzzle.position.is_equal_approx(
-			Vector2(LevelEditorCanvas.SHOOTER_MUZZLE_LENGTH, 0)
-		)
-		and is_equal_approx(
-			enemy.line_length,
-			LevelEditorCanvas.SHOOTER_LINE_LENGTH
-		),
-		"Editor shooter geometry or range drifted from the runtime preset."
+		and enemy.gun_pivot.position == Vector2(0, -4)
+		and enemy.muzzle.position == Vector2(28, 0)
+		and is_equal_approx(enemy.line_length, 900.0),
+		"Default shooter geometry or range changed."
 	)
 
 	player.global_position = Vector2(300, 476)
@@ -813,7 +826,7 @@ func _test_arena_06_projectile_chain_and_clear() -> void:
 		and is_equal_approx(shooter.aim_lock_time, 0.23)
 		and is_equal_approx(platform.transition_time, 0.18)
 		and is_equal_approx(hinge.cooldown, 0.35),
-		"Arena 06 gameplay presets drifted from the manual scene."
+		"Arena 06 shooter settings changed."
 	)
 
 	for _frame in range(60):
@@ -985,34 +998,7 @@ func _test_editor_vertical_slice() -> void:
 
 	editor.call("_select_object", "shooter_1")
 	await process_frame
-	var preset_options := (
-		_find_property_editor(editor, "PRESET") as OptionButton
-	)
-	_expect(
-		is_instance_valid(_find_property_editor(editor, "X"))
-		and is_instance_valid(_find_property_editor(editor, "Y"))
-		and _selected_option_metadata(preset_options) == "standard"
-		and not is_instance_valid(
-			_find_property_editor(editor, "DIRECTION")
-		)
-		and not is_instance_valid(_find_property_editor(editor, "SPEED"))
-		and "PRESET STANDARD" in editor.inspector_hint.text
-		and "900 PX" in editor.inspector_hint.text,
-		"Shooter inspector exposed tuning or omitted line-range guidance."
-	)
-	if is_instance_valid(preset_options):
-		preset_options.select(1)
-		preset_options.item_selected.emit(1)
-		await process_frame
-		_expect(
-			editor.draft.find_object(
-				"shooter_1"
-			).get("behavior_preset", "") == "exam"
-			and "PRESET EXAM" in editor.inspector_hint.text,
-			"Shooter PRESET inspector did not apply the exam variant."
-		)
-		editor.call("_undo")
-		await process_frame
+	await _test_shooter_fields(editor)
 
 	editor.canvas.grab_focus()
 	await process_frame
@@ -1038,8 +1024,7 @@ func _test_editor_vertical_slice() -> void:
 	_expect(
 		placed.get("type", "") == "shooter_enemy"
 		and placed.get("position", []) == [700, 420]
-		and placed.get("behavior_preset", "") == "standard"
-		and placed.keys().size() == 4
+		and placed.keys().size() == 3
 		and hit.get("id", "") == placed_id,
 		"Shooter palette placement or hit-test broke its compact schema."
 	)
@@ -1055,8 +1040,7 @@ func _test_editor_vertical_slice() -> void:
 	_expect(
 		duplicate_id != placed_id
 		and duplicate.get("position", []) == [700, 440]
-		and duplicate.get("behavior_preset", "") == "standard"
-		and duplicate.keys().size() == 4,
+		and duplicate.keys().size() == 3,
 		"Shooter duplicate leaked runtime tuning or used the wrong offset."
 	)
 	editor.call("_undo")
@@ -1500,10 +1484,34 @@ func _find_property_editor(
 	return null
 
 
-func _selected_option_metadata(options: OptionButton) -> Variant:
-	if not is_instance_valid(options) or options.selected < 0:
-		return null
-	return options.get_item_metadata(options.selected)
+func _test_shooter_fields(editor: LevelEditor) -> void:
+	_expect(
+		(
+			_find_property_editor(editor, "X") is LineEdit
+			and _find_property_editor(editor, "Y") is LineEdit
+			and not is_instance_valid(_find_property_editor(editor, "DIRECTION"))
+			and not is_instance_valid(_find_property_editor(editor, "SPEED"))
+			and "900 PX" in editor.inspector_hint.text
+		),
+		"Shooter inspector omitted position or line-range guidance."
+	)
+	var values := {"WIDTH": "53", "HEIGHT": "25", "ПРИЦЕЛ": "0.47"}
+	for key: String in values:
+		var field := _find_property_editor(editor, key) as LineEdit
+		_expect(is_instance_valid(field), "Shooter inspector omitted %s." % key)
+		if not is_instance_valid(field):
+			return
+		field.text = values[key]
+		field.text_submitted.emit(field.text)
+		await process_frame
+	var shooter := editor.draft.find_object("shooter_1")
+	_expect(
+		shooter.get("size") == [53, 25] and is_equal_approx(shooter.get("aim_time", 0.0), 0.47),
+		"Shooter inspector lost the custom size or aim time."
+	)
+	for _index in values.size():
+		editor.call("_undo")
+		await process_frame
 
 
 func _count_projectiles(node: Node) -> int:

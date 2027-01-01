@@ -40,6 +40,12 @@ var inner_base_scale := Vector2.ONE
 @onready var inner_visual: Polygon2D = $Inner
 
 
+func configure_size(dimensions: Vector2) -> void:
+	var ratio := ActorGeometry.resize_sensor($CollisionShape2D, dimensions)
+	$Outer.scale *= ratio
+	$Inner.scale *= ratio
+
+
 func _ready() -> void:
 	outer_base_position = outer_visual.position
 	outer_base_rotation = outer_visual.rotation

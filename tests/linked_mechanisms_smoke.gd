@@ -200,6 +200,7 @@ func _test_canonical_validation() -> void:
 	var forward_reference := _make_linked_level()
 	var bridge := _object_by_id(forward_reference, "center_bridge")
 	bridge.erase("starts_active")
+	bridge["rect"] = [475, 496, 11, 39]
 
 	var result: Dictionary = (
 		LEVEL_DATA_VALIDATOR.validate_and_normalize(
@@ -252,6 +253,7 @@ func _test_canonical_validation() -> void:
 		bool(decoded["ok"])
 		and bool(reencoded["ok"])
 		and reencoded["text"] == encoded["text"]
+		and _object_by_id(decoded["data"], "center_bridge").get("rect") == [475, 496, 11, 39]
 		and _object_by_id(
 			decoded["data"],
 			"bridge_hinge"
@@ -307,8 +309,8 @@ func _test_invalid_links() -> void:
 	_object_by_id(
 		wrong_height,
 		"center_bridge"
-	)["rect"] = [400, 496, 160, 40]
-	_expect_invalid(wrong_height, "toggle platform with non-fixed height")
+	)["rect"] = [400, 496, 160, 0]
+	_expect_invalid(wrong_height, "toggle platform with zero height")
 	var wrong_height_result: Dictionary = (
 		LEVEL_DATA_VALIDATOR.validate_and_normalize(wrong_height)
 	)
@@ -320,12 +322,12 @@ func _test_invalid_links() -> void:
 		"An invalid declared target was misleadingly reported as absent."
 	)
 
-	var too_narrow := _make_linked_level()
+	var negative_width := _make_linked_level()
 	_object_by_id(
-		too_narrow,
+		negative_width,
 		"center_bridge"
-	)["rect"] = [400, 496, 10, 20]
-	_expect_invalid(too_narrow, "toggle platform narrower than 20px")
+	)["rect"] = [400, 496, -1, 20]
+	_expect_invalid(negative_width, "toggle platform with negative width")
 
 	var clipped_hinge := _make_linked_level()
 	_object_by_id(
@@ -790,7 +792,7 @@ func _test_arena_02_builder_and_real_clear() -> void:
 		and is_equal_approx(enemy.patrol_speed, 65.0)
 		and is_equal_approx(enemy.patrol_direction, 1.0)
 		and arena.enemies_remaining == 1,
-		"Builder did not preserve the Arena 02 placements or patrol preset."
+		"Builder did not preserve the Arena 02 placements or patrol settings."
 	)
 	var bridge_shape := (
 		bridge.get_node("CollisionShape2D") as CollisionShape2D
@@ -805,11 +807,8 @@ func _test_arena_02_builder_and_real_clear() -> void:
 	)
 	_expect(
 		is_instance_valid(hinge_shape)
-		and is_equal_approx(
-			hinge_shape.radius,
-			float(LEVEL_DATA_VALIDATOR.HINGE_RADIUS)
-		),
-		"Validator hinge bounds drifted from the runtime collider."
+		and is_equal_approx(hinge_shape.radius, 18.0),
+		"The Arena 02 hinge collider changed size."
 	)
 	_expect(
 		bridge.starts_active
@@ -819,7 +818,7 @@ func _test_arena_02_builder_and_real_clear() -> void:
 		and is_equal_approx(hinge.cooldown, 0.35)
 		and is_equal_approx(arena.fall_restart_delay, 0.45)
 		and is_equal_approx(default_clear_restart_delay, 1.25),
-		"An Arena 02 gameplay preset or active collision drifted."
+		"An Arena 02 gameplay setting or active collision drifted."
 	)
 
 	for _frame in range(45):

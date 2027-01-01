@@ -50,6 +50,13 @@ var base_visual_rotation := 0.0
 var base_telegraph_scale := Vector2.ONE
 
 
+func configure_size(dimensions: Vector2) -> void:
+	var previous_size: Vector2 = $CollisionShape2D.shape.get_rect().size
+	super(dimensions)
+	ActorGeometry.resize_attack($AttackPivot, dimensions / previous_size)
+	$Telegraph.position.y -= (dimensions.y - previous_size.y) * 0.5
+
+
 func _ready() -> void:
 	super()
 	base_visual_position = visual.position
@@ -325,7 +332,7 @@ func _apply_shove_visual() -> void:
 		base_visual_rotation + patrol_direction * lean
 	)
 	visual.scale = Vector2(
-		patrol_direction * body_scale_x,
+		patrol_direction * patrol_base_visual_scale_x * body_scale_x,
 		base_visual_scale_y
 		* body_scale_y
 		* hit_scale_y

@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CANVAS_INPUT := preload("res://tests/editor_canvas_input.gd")
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
 const RUNTIME_SCENE := preload("res://scenes/level_runtime_arena.tscn")
 const LEVEL_DATA_CODEC := preload(
@@ -7,9 +8,6 @@ const LEVEL_DATA_CODEC := preload(
 )
 const LEVEL_DATA_VALIDATOR := preload(
 	"res://scripts/levels/level_data_validator.gd"
-)
-const LEVEL_BEHAVIOR_PRESETS := preload(
-	"res://scripts/levels/level_behavior_presets.gd"
 )
 const LEVEL_STORAGE := preload(
 	"res://scripts/levels/level_storage.gd"
@@ -154,34 +152,11 @@ func _test_builtin_schema_and_preview() -> void:
 	canonical_keys.sort()
 	_expect(
 		bool(normalized["ok"])
-		and canonical_keys == [
-			"behavior_preset",
-			"id",
-			"position",
-			"type",
-		]
-		and canonical_catapult.get(
-			"behavior_preset",
-			""
-		) == "standard",
-		(
-			"Catapult schema is not the compact position plus canonical "
-			+ "standard preset contract."
-		)
+		and canonical_keys == ["id", "position", "type"],
+		"Default catapult should only need an ID, type and position."
 	)
 
-	for invalid_key: String in [
-		"direction",
-		"launch_direction",
-		"launch_impulse",
-		"warning_time",
-		"swing_angle_degrees",
-		"swing_out_time",
-		"return_time",
-		"clearance_impulse",
-		"clearance_attempts",
-		"scene_path",
-	]:
+	for invalid_key: String in ["direction", "launch_impulse", "clearance_impulse", "scene_path"]:
 		var injected := _make_forward_reference_level()
 		_object_by_id(injected, "catapult_1")[invalid_key] = 1
 		_expect_invalid(
@@ -309,11 +284,12 @@ func _test_builtin_schema_and_preview() -> void:
 			LevelEditorCanvas.CATAPULT_PREVIEW_PLAYER_DRAG
 		)
 	)
+	var weak_launch := {"type": "catapult_platform", "launch_impulse": [180, -80]}
 	var exam_trajectory := (
 		LevelEditorCanvas.catapult_trajectory_points(
 			Vector2(270, 332),
 			LevelEditorCanvas.CATAPULT_PREVIEW_ENEMY_DRAG,
-			"exam"
+			weak_launch
 		)
 	)
 	var standard_guide := (
@@ -321,7 +297,7 @@ func _test_builtin_schema_and_preview() -> void:
 	)
 	var exam_guide := LevelEditorCanvas.catapult_guide_points(
 		pivot,
-		"exam"
+		weak_launch
 	)
 	var exam_arrow := (
 		LevelEditorCanvas.catapult_guide_arrow_polygon(exam_guide)
@@ -366,19 +342,13 @@ func _test_builtin_schema_and_preview() -> void:
 		) < 0.01
 		and exam_arrow.size() == 3
 		and exam_arrow[0].is_equal_approx(exam_guide[2])
-		and LEVEL_BEHAVIOR_PRESETS.catapult_launch_impulse(
-			"standard"
-		).is_equal_approx(Vector2(700, -280))
-		and LEVEL_BEHAVIOR_PRESETS.catapult_launch_impulse(
-			"exam"
-		).is_equal_approx(Vector2(180, -80))
 		and LevelEditorCanvas.clamp_catapult_position(
 			Vector2(-100, -100)
 		).is_equal_approx(Vector2(32, 94))
 		and LevelEditorCanvas.clamp_catapult_position(
 			Vector2(900, 900)
 		).is_equal_approx(Vector2(748, 530)),
-		"Catapult editor geometry or standard/exam trajectory drifted."
+		"Catapult editor geometry or launch trajectory drifted."
 	)
 
 
@@ -435,13 +405,11 @@ func _test_builder_forward_reference() -> void:
 		and catapult.position.is_equal_approx(Vector2(180, 360))
 		and is_equal_approx(catapult.launch_direction, 1.0)
 		and catapult.launch_impulse.is_equal_approx(
-			LEVEL_BEHAVIOR_PRESETS.catapult_launch_impulse(
-				"standard"
-			)
+			Vector2(700, -280)
 		)
 		and is_equal_approx(
 			-catapult.swing_angle_degrees,
-			LevelEditorCanvas.CATAPULT_SWING_ANGLE_DEGREES
+			-55.0
 		)
 		and is_equal_approx(
 			enemy.knockback_drag,
@@ -481,7 +449,7 @@ func _test_builder_forward_reference() -> void:
 			[Vector2(320, 468), Vector2(180, 360)]
 		)
 		and arena.enemies_remaining == 1,
-		"Builder catapult geometry, preset, link, or parent drifted."
+		"Builder catapult geometry, impulse, link, or parent drifted."
 	)
 	await _cleanup_current_scene()
 
@@ -676,7 +644,7 @@ func _test_arena_04_real_launch_and_clear() -> void:
 		and launch_velocity.is_equal_approx(Vector2(700, -280))
 		and float(launch_records[0]["lock"]) > 0.0
 		and saw_disabled_collision,
-		"Physical hinge hit did not run warning and exact launch preset."
+		"Physical hinge hit did not run warning and exact launch impulse."
 	)
 
 	for _frame in range(240):
@@ -699,6 +667,35 @@ func _test_arena_04_real_launch_and_clear() -> void:
 	await _cleanup_current_scene()
 
 
+func _edit_impulse(editor: LevelEditor) -> void:
+	var impulse := _find_property_editor(editor, "БРОСОК X") as LineEdit
+	_expect(
+		(
+			editor.source_label == "ПРИМЕР"
+			and not editor.draft.is_dirty()
+			and bool(editor.validation_result.get("ok", false))
+			and _find_property_editor(editor, "WIDTH") is LineEdit
+			and _find_property_editor(editor, "HEIGHT") is LineEdit
+			and _find_property_editor(editor, "DIRECTION") is OptionButton
+			and is_instance_valid(impulse)
+			and "700, -280" in editor.inspector_hint.text
+		),
+		"Catapult built-in or inspector is incorrect."
+	)
+	if is_instance_valid(impulse):
+		impulse.text = "215.5"
+		impulse.text_submitted.emit(impulse.text)
+		await process_frame
+		_expect(
+			(
+				editor.draft.find_object("catapult_1").get("launch_impulse") == [215.5, -280.0]
+				and "215.5, -280" in editor.inspector_hint.text
+			),
+			"Catapult inspector did not apply the custom impulse."
+		)
+		editor.call("_undo")
+		await process_frame
+
 func _test_editor_vertical_slice() -> void:
 	var editor := EDITOR_SCENE.instantiate() as LevelEditor
 	root.add_child(editor)
@@ -718,38 +715,7 @@ func _test_editor_vertical_slice() -> void:
 
 	editor.call("_select_object", "catapult_1")
 	await process_frame
-	var preset_options := (
-		_find_property_editor(editor, "PRESET") as OptionButton
-	)
-	_expect(
-		editor.source_label == "ПРИМЕР"
-		and not editor.draft.is_dirty()
-		and bool(editor.validation_result.get("ok", false))
-		and is_instance_valid(_find_property_editor(editor, "X"))
-		and is_instance_valid(_find_property_editor(editor, "Y"))
-		and _selected_option_metadata(preset_options) == "standard"
-		and not is_instance_valid(
-			_find_property_editor(editor, "DIRECTION")
-		)
-		and not is_instance_valid(_find_property_editor(editor, "SPEED"))
-		and "PRESET STANDARD" in editor.inspector_hint.text
-		and "700, -280" in editor.inspector_hint.text,
-		"Catapult built-in or compact inspector is incorrect."
-	)
-	if is_instance_valid(preset_options):
-		preset_options.select(1)
-		preset_options.item_selected.emit(1)
-		await process_frame
-		_expect(
-			editor.draft.find_object(
-				"catapult_1"
-			).get("behavior_preset", "") == "exam"
-			and "PRESET EXAM" in editor.inspector_hint.text
-			and "180, -80" in editor.inspector_hint.text,
-			"Catapult PRESET inspector did not apply the exam variant."
-		)
-		editor.call("_undo")
-		await process_frame
+	await _edit_impulse(editor)
 
 	editor.canvas.grab_focus()
 	await process_frame
@@ -764,12 +730,7 @@ func _test_editor_vertical_slice() -> void:
 		"Physical 8 did not select and reveal the catapult tool."
 	)
 
-	editor.canvas.call(
-		"_begin_primary_action",
-		editor.canvas.call(
-			"_logical_point_to_local", Vector2(500, 300), editor.canvas.call("_canvas_view_rect")
-		)
-	)
+	CANVAS_INPUT.press(editor.canvas, Vector2(500, 300))
 	await process_frame
 	var placed_id: String = editor.selected_id
 	var placed := editor.draft.find_object(placed_id)
@@ -787,8 +748,7 @@ func _test_editor_vertical_slice() -> void:
 	_expect(
 		placed.get("type", "") == "catapult_platform"
 		and placed.get("position", []) == [500, 300]
-		and placed.get("behavior_preset", "") == "standard"
-		and placed.keys().size() == 4
+		and placed.keys().size() == 3
 		and hit.get("id", "") == placed_id
 		and catapult_blocker.get(
 			"rect",
@@ -808,8 +768,7 @@ func _test_editor_vertical_slice() -> void:
 	_expect(
 		duplicate_id != placed_id
 		and duplicate.get("position", []) == [500, 320]
-		and duplicate.get("behavior_preset", "") == "standard"
-		and duplicate.keys().size() == 4,
+		and duplicate.keys().size() == 3,
 		"Catapult duplicate leaked tuning or used the wrong offset."
 	)
 
@@ -1098,12 +1057,6 @@ func _find_property_editor(
 		):
 			return children[1] as Control
 	return null
-
-
-func _selected_option_metadata(options: OptionButton) -> Variant:
-	if not is_instance_valid(options) or options.selected < 0:
-		return null
-	return options.get_item_metadata(options.selected)
 
 
 func _load_entry_index(editor: LevelEditor, level_id: String) -> int:

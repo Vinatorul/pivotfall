@@ -133,18 +133,12 @@ func _test_builtin_fixture() -> void:
 			"direction",
 			0
 		) == 1
-		and _object_by_id(data, "shove_1").get(
-			"behavior_preset",
-			""
-		) == "exam"
+		and _object_by_id(data, "shove_1").get("telegraph_time") == 1.4
 		and _object_by_id(data, "shooter_1").get(
 			"position",
 			[]
 		) == [819, 270]
-		and _object_by_id(data, "shooter_1").get(
-			"behavior_preset",
-			""
-		) == "exam",
+		and _object_by_id(data, "shooter_1").get("aim_time") == 1.0,
 		"Arena 08 static geometry or actors drifted."
 	)
 	_expect(
@@ -162,10 +156,7 @@ func _test_builtin_fixture() -> void:
 			"position",
 			[]
 		) == [340, 320]
-		and _object_by_id(data, "catapult_1").get(
-			"behavior_preset",
-			""
-		) == "exam"
+		and _object_by_id(data, "catapult_1").get("launch_impulse") == [180.0, -80.0]
 		and _object_by_id(data, "lift_1").get(
 			"position",
 			[]
@@ -302,7 +293,7 @@ func _test_real_exam_solution() -> void:
 		return
 
 	_expect(
-		_exam_presets_match(shove, shooter, catapult)
+		_exam_settings_match(shove, shooter, catapult)
 		and _solid_matches(
 			left_floor,
 			Vector2(176, 518),
@@ -358,7 +349,7 @@ func _test_real_exam_solution() -> void:
 			)
 		)
 		and arena.enemies_remaining == 3,
-		"Arena 08 exam presets, geometry, links, or enemy count drifted."
+		"Arena 08 settings, geometry, links, or enemy count drifted."
 	)
 
 	for _frame in range(60):
@@ -388,7 +379,6 @@ func _test_real_exam_solution() -> void:
 		]
 	)
 
-	# Keep the unrelated ranged threat deterministic after proving its preset.
 	shooter.aim_time = 1000.0
 	shooter.call("_enter_ready")
 
@@ -550,6 +540,19 @@ func _test_real_exam_solution() -> void:
 	await _cleanup_current_scene()
 
 
+func _verify_inspector_settings(editor: LevelEditor) -> void:
+	for entry: Array in [
+		["shove_1", "РАДИУС", 90], ["shooter_1", "ПРИЦЕЛ", 1], ["catapult_1", "БРОСОК X", 180]
+	]:
+		editor.call("_select_object", entry[0])
+		await process_frame
+		var field := _find_property_editor(editor, entry[1]) as LineEdit
+		_expect(
+			is_instance_valid(field) and field.text.to_float() == entry[2],
+			"Inspector lost the custom value for %s." % entry[0]
+		)
+
+
 func _test_editor_lifecycle() -> void:
 	var editor := EDITOR_SCENE.instantiate() as LevelEditor
 	root.add_child(editor)
@@ -572,19 +575,7 @@ func _test_editor_lifecycle() -> void:
 	editor.call("_perform_load_selected_level", arena_08_index)
 	await process_frame
 
-	var preset_ids := ["shove_1", "shooter_1", "catapult_1"]
-	var presets_are_exam := true
-	for object_id: String in preset_ids:
-		editor.call("_select_object", object_id)
-		await process_frame
-		var options := (
-			_find_property_editor(editor, "PRESET") as OptionButton
-		)
-		presets_are_exam = (
-			presets_are_exam
-			and _selected_option_metadata(options) == "exam"
-			and "PRESET EXAM" in editor.inspector_hint.text
-		)
+	await _verify_inspector_settings(editor)
 	var links_are_resolved := true
 	for pair: Array in [
 		["bridge_hinge", "bridge_1"],
@@ -606,9 +597,8 @@ func _test_editor_lifecycle() -> void:
 		and editor.loaded_user_level_id.is_empty()
 		and not editor.draft.is_dirty()
 		and bool(editor.validation_result.get("ok", false))
-		and presets_are_exam
 		and links_are_resolved,
-		"Editor did not preserve Arena 08 presets or links."
+		"Editor did not preserve Arena 08 settings or links."
 	)
 
 	editor.call("_start_playtest")
@@ -634,7 +624,7 @@ func _test_editor_lifecycle() -> void:
 		and runtime_catapult.launch_impulse.is_equal_approx(
 			Vector2(180, -80)
 		),
-		"Editor playtest did not build the Arena 08 exam presets."
+		"Editor playtest did not build the Arena 08 settings."
 	)
 	if (
 		not is_instance_valid(runtime)
@@ -717,10 +707,8 @@ func _face_player(player: Player, direction: float) -> void:
 	player.attack_pivot.scale.x = direction
 
 
-func _exam_presets_match(
-	shove: ShoveEnemy,
-	shooter: ShooterEnemy,
-	catapult: RotatingPlatform
+func _exam_settings_match(
+	shove: ShoveEnemy, shooter: ShooterEnemy, catapult: RotatingPlatform
 ) -> bool:
 	return (
 		shove.patrol_direction == 1.0
@@ -738,7 +726,13 @@ func _exam_presets_match(
 		and is_equal_approx(shooter.aim_lock_time, 0.26)
 		and is_equal_approx(shooter.cooldown_time, 1.5)
 		and is_equal_approx(shooter.muzzle_flash_time, 0.1)
-		and is_equal_approx(catapult.warning_time, 0.3)
+		and _catapult_settings_match(catapult)
+	)
+
+
+func _catapult_settings_match(catapult: RotatingPlatform) -> bool:
+	return (
+		is_equal_approx(catapult.warning_time, 0.3)
 		and is_equal_approx(catapult.swing_out_time, 0.18)
 		and is_equal_approx(catapult.swing_hold_time, 0.08)
 		and is_equal_approx(catapult.return_time, 0.28)
@@ -746,12 +740,8 @@ func _exam_presets_match(
 		and catapult.clearance_attempts == 2
 		and is_equal_approx(catapult.swing_angle_degrees, 55.0)
 		and is_equal_approx(catapult.launch_direction, 1.0)
-		and catapult.launch_impulse.is_equal_approx(
-			Vector2(180, -80)
-		)
-		and catapult.clearance_impulse.is_equal_approx(
-			Vector2(420, -360)
-		)
+		and catapult.launch_impulse.is_equal_approx(Vector2(180, -80))
+		and catapult.clearance_impulse.is_equal_approx(Vector2(420, -360))
 	)
 
 

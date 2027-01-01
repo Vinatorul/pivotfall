@@ -69,7 +69,7 @@ func _test_double_jump_arena_solution() -> void:
 		and pickup_data.get("type") == "double_jump_pickup"
 		and pickup_data.get("position") == [240, 450]
 		and shooter_data.get("position") == [740, 260]
-		and shooter_data.get("behavior_preset") == "standard",
+		and LevelObjectCatalog.behavior(shooter_data)["aim_time"] == 0.7,
 		"Arena 13 metadata or mandatory double-jump route drifted."
 	)
 

@@ -8,9 +8,6 @@ const LEVEL_DATA_CODEC := preload(
 const LEVEL_DATA_VALIDATOR := preload(
 	"res://scripts/levels/level_data_validator.gd"
 )
-const LEVEL_BEHAVIOR_PRESETS := preload(
-	"res://scripts/levels/level_behavior_presets.gd"
-)
 const RUNTIME_SCENE := preload(
 	"res://scenes/level_runtime_arena.tscn"
 )
@@ -44,6 +41,7 @@ func _run() -> void:
 
 func _test_schema_and_round_trip() -> void:
 	var source := _make_level()
+	_object_by_id(source, "spikes")["rect"] = [400, 455, 19, 41]
 	var validation: Dictionary = (
 		LEVEL_DATA_VALIDATOR.validate_and_normalize(source)
 	)
@@ -64,7 +62,7 @@ func _test_schema_and_round_trip() -> void:
 	canonical_keys.sort()
 	_expect(
 		canonical_spike.get("type") == "spike_trap"
-		and canonical_spike.get("rect") == [400, 476, 120, 20]
+		and canonical_spike.get("rect") == [400, 455, 19, 41]
 		and canonical_keys == ["id", "rect", "type"],
 		"spike_trap did not preserve its closed canonical contract: %s"
 		% [canonical_spike]
@@ -88,19 +86,19 @@ func _test_schema_and_round_trip() -> void:
 	)
 
 	var wrong_height := _make_level()
-	_object_by_id(wrong_height, "spikes")["rect"] = [400, 456, 120, 40]
+	_object_by_id(wrong_height, "spikes")["rect"] = [400, 456, 120, 0]
 	_expect_invalid_with(
 		wrong_height,
-		"height must be exactly 20",
-		"spike_trap with a noncanonical height"
+		"greater than zero",
+		"spike_trap with zero height"
 	)
 
 	var wrong_width := _make_level()
-	_object_by_id(wrong_width, "spikes")["rect"] = [400, 476, 19, 20]
+	_object_by_id(wrong_width, "spikes")["rect"] = [400, 476, -1, 20]
 	_expect_invalid_with(
 		wrong_width,
-		"width must be at least 20",
-		"spike_trap narrower than one tooth"
+		"greater than zero",
+		"spike_trap with negative width"
 	)
 
 	var outside_playfield := _make_level()
@@ -379,7 +377,7 @@ func _test_editor_vertical_slice() -> void:
 	var x_field := _find_property_editor(editor, "X") as LineEdit
 	var y_field := _find_property_editor(editor, "Y") as LineEdit
 	var width_field := _find_property_editor(editor, "WIDTH") as LineEdit
-	var height_label := _find_property_editor(editor, "HEIGHT") as Label
+	var height_field := _find_property_editor(editor, "HEIGHT") as LineEdit
 	_expect(
 		is_instance_valid(x_field)
 		and x_field.text == "460"
@@ -387,12 +385,16 @@ func _test_editor_vertical_slice() -> void:
 		and y_field.text == "320"
 		and is_instance_valid(width_field)
 		and width_field.text == "120"
-		and is_instance_valid(height_label)
-		and height_label.text == "20"
+		and is_instance_valid(height_field)
+		and height_field.text == "20"
 		and "СМЕРТЕЛЬНАЯ ЛОВУШКА" in editor.inspector_hint.text,
 		"Spike inspector did not expose rect fields and hazard hint."
 	)
 
+	if is_instance_valid(height_field):
+		height_field.text = "33"
+		height_field.text_submitted.emit(height_field.text)
+		await process_frame
 	editor.call("_start_playtest")
 	await process_frame
 	await physics_frame
@@ -412,9 +414,7 @@ func _test_editor_vertical_slice() -> void:
 		and playtest.level_loaded
 		and is_instance_valid(playtest_spike)
 		and is_instance_valid(playtest_player)
-		and playtest_spike.trap_size.is_equal_approx(
-			Vector2(120.0, 20.0)
-		),
+		and playtest_spike.trap_size == Vector2(120, 33),
 		"Editor playtest did not build the duplicated spike_trap."
 	)
 	if is_instance_valid(playtest_spike) and is_instance_valid(playtest_player):
@@ -518,17 +518,11 @@ func _make_level() -> Dictionary:
 				"type": "shove_enemy",
 				"position": [760, 450],
 				"direction": 1,
-				"behavior_preset": (
-					LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-				),
 			},
 			{
 				"id": "shooter_1",
 				"type": "shooter_enemy",
 				"position": [880, 450],
-				"behavior_preset": (
-					LEVEL_BEHAVIOR_PRESETS.STANDARD_PRESET
-				),
 			},
 		],
 	}

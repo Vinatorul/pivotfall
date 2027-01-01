@@ -12,7 +12,7 @@ const EDGE_COLOR := Color(0.392, 0.455, 0.584, 1.0)
 const OUTLINE_COLOR := Color(0.439, 0.827, 0.816, 0.85)
 const WARNING_COLOR := Color(0.925, 0.58, 0.267, 0.9)
 
-@export var travel_offset := Vector2(0.0, 136.0)
+@export var travel_offset := Vector2(0.0, LevelObjectCatalog.LIFT_TRAVEL)
 @export var warning_time := 0.25
 @export var travel_time := 1.0
 @export var starts_lowered := false
@@ -33,6 +33,28 @@ var movement_elapsed := 0.0
 var movement_start := Vector2.ZERO
 var movement_target := Vector2.ZERO
 var warning_pulse := MECHANISM_WARNING_PULSE.new()
+
+
+func configure_size(dimensions: Vector2) -> void:
+	if is_inside_tree():
+		push_error("VerticalPlatform must be configured before entering the tree.")
+		return
+	var rect := Rect2(-dimensions * 0.5, dimensions)
+	ObjectGeometry.set_visual($Platform, rect)
+	ObjectGeometry.set_visual($TargetPreview, rect)
+	ObjectGeometry.set_collision($Platform/CollisionShape2D, rect)
+	$Platform/CablePort.scale = Vector2.ONE * (port_radius(dimensions) / 6.0)
+	$UpperStop.scale = Vector2.ONE * (stop_radius(dimensions) / 8.0)
+	$LowerStop.scale = $UpperStop.scale
+	$Track.width = minf(4.0, dimensions.x)
+
+
+static func stop_radius(body_size: Vector2) -> float:
+	return minf(8.0, minf(body_size.x, body_size.y) * 0.5)
+
+
+static func port_radius(body_size: Vector2) -> float:
+	return minf(6.0, stop_radius(body_size))
 
 
 func _ready() -> void:

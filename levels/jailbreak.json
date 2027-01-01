@@ -30,8 +30,7 @@
 		{
 			"id": "shooter_7",
 			"type": "shooter_enemy",
-			"position": [820, 220],
-			"behavior_preset": "standard"
+			"position": [820, 220]
 		},
 		{
 			"id": "floor",

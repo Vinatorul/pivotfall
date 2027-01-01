@@ -48,13 +48,14 @@ func _run() -> void:
 	var validation: Dictionary = VALIDATOR.validate_and_normalize(fixture)
 	_expect(
 		bool(validation.get("ok", false)),
-		"Validator rejected the all-types fixture: %s"
-		% [validation.get("errors", [])]
+		"Validator rejected the all-types fixture: %s" % [validation.get("errors", [])]
 	)
 	if bool(validation.get("ok", false)):
 		_test_builder(validation["data"])
 		await _test_editor_and_canvas(validation["data"])
 	_test_validation_messages(fixture)
+	_test_invalid_dimensions()
+	_test_legacy_levels()
 	_finish()
 
 
@@ -215,8 +216,106 @@ func _test_editor_and_canvas(data: Dictionary) -> void:
 	await process_frame
 	for object: Dictionary in data["objects"]:
 		_test_editor_type(editor, object, data)
+	await _test_size_inspector(editor, data)
 	editor.queue_free()
 	await editor.tree_exited
+
+
+func _test_size_inspector(editor: LevelEditor, data: Dictionary) -> void:
+	editor.draft.replace(data)
+	editor.draft.update_object("hinge", {"target_ids": ["bridge", "lift"]})
+	for object: Dictionary in data["objects"]:
+		editor._select_object(object.id)
+		await process_frame
+		await _edit(editor, "WIDTH", "31")
+		await _edit(editor, "HEIGHT", "17")
+		var changed := editor.draft.find_object(object.id)
+		_expect(CATALOG.object_size(changed) == Vector2(31, 17), "Resize failed for " + object.type)
+		editor._undo()
+		var undone := editor.draft.find_object(object.id)
+		_expect(CATALOG.object_size(undone).y == CATALOG.object_size(object).y, "Undo lost height.")
+		editor._redo()
+		_expect(editor.draft.find_object(object.id) == changed, "Redo lost " + object.type)
+	await _test_resized_level(editor)
+
+
+func _edit(editor: LevelEditor, label: String, text: String) -> void:
+	for row: Node in editor.properties.get_children():
+		if row.get_child(0).text != label:
+			continue
+		var field := row.get_child(1) as LineEdit
+		if is_instance_valid(field):
+			field.text = text
+			field.text_submitted.emit(text)
+			await process_frame
+			return
+	failures.append("Missing editable %s for %s." % [label, editor.selected_id])
+
+
+func _test_resized_level(editor: LevelEditor) -> void:
+	var encoded := LevelDataCodec.encode(editor.draft.to_dictionary())
+	_expect(encoded.ok, "Invalid resized fixture: %s" % [encoded.errors])
+	if not encoded.ok:
+		return
+	var decoded := LevelDataCodec.decode_text(encoded.text)
+	_expect(decoded.ok and decoded.data == encoded.data, "JSON round trip lost sizes.")
+	editor._start_playtest()
+	await process_frame
+	await process_frame
+	var arena := editor.playtest_runtime
+	_expect(is_instance_valid(arena) and arena.level_loaded, "Could not play resized level.")
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		return
+	var hinge := arena.get_level_object("hinge") as Hinge
+	var targets := [arena.get_level_object("bridge"), arena.get_level_object("lift")]
+	_expect(hinge.targets == targets, "Resizing lost hinge targets.")
+	for object: Dictionary in decoded.data.objects:
+		var node := arena.get_level_object(object.id)
+		var path := "CollisionShape2D"
+		if object.type == CATALOG.TYPE_VERTICAL_PLATFORM:
+			path = "Platform/CollisionShape2D"
+		elif object.type == CATALOG.TYPE_CATAPULT_PLATFORM:
+			path = "RestCollision"
+		var shape := node.get_node(path) as CollisionShape2D
+		var bounds := shape.shape.get_rect()
+		_expect(bounds.size.is_equal_approx(Vector2(31, 17)), "Wrong collider for " + object.type)
+	editor._stop_playtest()
+
+
+func _test_invalid_dimensions() -> void:
+	for dimensions: Variant in [[0, 9], [9, -1], [1.5, 2], [1], "small", null]:
+		var data := _fixture()
+		_object_by_id(data, "lift")["size"] = dimensions
+		_expect(not VALIDATOR.validate_and_normalize(data).ok, "Accepted size %s" % [dimensions])
+	for pair: Array in [
+		["lift", [137, 27]],
+		["catapult", [889, 13]],
+		["hinge", [41, 481]],
+		["patrol", [56, 93]],
+		["shooter", [34, 59]],
+	]:
+		var data := _fixture()
+		_object_by_id(data, pair[0])["size"] = pair[1]
+		_expect(not VALIDATOR.validate_and_normalize(data).ok, "Missed overlap for " + pair[0])
+
+
+func _test_legacy_levels() -> void:
+	var data := _fixture()
+	for id: String in ["shove", "shooter", "catapult"]:
+		_object_by_id(data, id)["behavior_preset"] = "exam"
+	var decoded := LevelDataCodec.decode_text(JSON.stringify(data))
+	_expect(decoded.ok, "Legacy settings should still load.")
+	if not decoded.ok:
+		return
+	var encoded := LevelDataCodec.encode(decoded.data)
+	_expect(encoded.ok and "behavior_preset" not in encoded.text, "Legacy key survived export.")
+	_expect(_object_by_id(decoded.data, "shove").patrol_speed == 0, "Lost patrol speed.")
+	_expect(_object_by_id(decoded.data, "shooter").cooldown_time == 1.5, "Lost cooldown.")
+	var catapult := _object_by_id(decoded.data, "catapult")
+	_expect(catapult.launch_impulse == [180.0, -80.0], "Lost launch impulse.")
+	_object_by_id(data, "catapult")["behavior_preset"] = "standard"
+	var standard := LevelDataCodec.encode(data)
+	_expect(standard.ok and "behavior_preset" not in standard.text, "Default migration failed.")
 
 
 func _test_editor_type(editor: LevelEditor, object: Dictionary, data: Dictionary) -> void:

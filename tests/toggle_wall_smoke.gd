@@ -37,6 +37,7 @@ func _test_schema_and_round_trip() -> void:
 	var source := _make_level()
 	var wall := _object_by_id(source, "gate")
 	wall.erase("starts_active")
+	wall["rect"] = [460, 300, 43, 17]
 	var validation: Dictionary = (
 		LEVEL_DATA_VALIDATOR.validate_and_normalize(source)
 	)
@@ -51,7 +52,7 @@ func _test_schema_and_round_trip() -> void:
 	var canonical_wall := _object_by_id(validation["data"], "gate")
 	_expect(
 		canonical_wall.get("type") == "toggle_wall"
-		and canonical_wall.get("rect") == [460, 300, 20, 160]
+		and canonical_wall.get("rect") == [460, 300, 43, 17]
 		and canonical_wall.get("starts_active") == true,
 		"toggle_wall did not normalize rect and omitted starts_active."
 	)
@@ -80,19 +81,19 @@ func _test_schema_and_round_trip() -> void:
 	)
 
 	var wrong_width := _make_level()
-	_object_by_id(wrong_width, "gate")["rect"] = [460, 300, 40, 160]
+	_object_by_id(wrong_width, "gate")["rect"] = [460, 300, 0, 160]
 	_expect_invalid_with(
 		wrong_width,
-		"width must be exactly 20",
-		"toggle_wall with non-canonical width"
+		"greater than zero",
+		"toggle_wall with zero width"
 	)
 
 	var short_wall := _make_level()
-	_object_by_id(short_wall, "gate")["rect"] = [460, 300, 20, 19]
+	_object_by_id(short_wall, "gate")["rect"] = [460, 300, 20, -1]
 	_expect_invalid_with(
 		short_wall,
-		"height must be at least 20",
-		"toggle_wall shorter than its minimum height"
+		"greater than zero",
+		"toggle_wall with negative height"
 	)
 
 	var invalid_state := _make_level()
@@ -444,7 +445,7 @@ func _test_editor_vertical_slice() -> void:
 	)
 
 	var drag_rect: Array = editor.canvas.call(
-		"_toggle_wall_rect_from_drag",
+		"_rect_from_drag",
 		Vector2(460, 420),
 		Vector2(700, 220)
 	)
@@ -454,18 +455,18 @@ func _test_editor_vertical_slice() -> void:
 		"toggle_wall"
 	)
 	_expect(
-		drag_rect == [460, 220, 20, 200]
+		drag_rect == [460, 220, 240, 200]
 		and default_rect == [940, 380, 20, 160],
-		"Editor toggle_wall drag/default helpers lost vertical geometry: %s / %s"
+		"Editor toggle_wall drag/default helpers lost the expected geometry: %s / %s"
 		% [drag_rect, default_rect]
 	)
 
-	editor.call("_place_object", "toggle_wall", [460, 300, 20, 160])
+	editor.call("_place_object", "toggle_wall", [460, 300, 37, 153])
 	var wall_id := editor.selected_id
 	var placed := editor.draft.find_object(wall_id)
 	_expect(
 		placed.get("type") == "toggle_wall"
-		and placed.get("rect") == [460, 300, 20, 160]
+		and placed.get("rect") == [460, 300, 37, 153]
 		and placed.get("starts_active") == true,
 		"Editor did not create a canonical toggle_wall draft object."
 	)
@@ -495,6 +496,7 @@ func _test_editor_vertical_slice() -> void:
 		and playtest.level_loaded
 		and is_instance_valid(playtest_wall)
 		and playtest_wall.is_vertical_wall
+		and playtest_wall.platform_size == Vector2(37, 153)
 		and not (
 			playtest_wall.get_node("CollisionShape2D") as CollisionShape2D
 		).one_way_collision,
