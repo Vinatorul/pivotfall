@@ -538,7 +538,7 @@ func _make_multi_target_level() -> Dictionary:
 	objects.append(gate)
 	var hinge := _object_by_id(data, "bridge_hinge")
 	hinge.erase("target_id")
-	hinge["target_ids"] = ["center_bridge", "lift"]
+	hinge["target_ids"] = ["center_bridge", "lift", "gate"]
 	var plate := _object_by_id(data, "weight_plate")
 	plate.erase("target_id")
 	plate["target_ids"] = ["pressure_bridge", "gate"]
@@ -554,7 +554,7 @@ func _test_invalid_target_lists() -> void:
 	for targets: Variant in [[], "lift"]:
 		hinge["target_ids"] = targets
 		_expect_invalid(data, "hinge targets %s" % [targets])
-	for second: Variant in [2, "center_bridge", "missing", "bridge_hinge", "left_floor", "gate"]:
+	for second: Variant in [2, "center_bridge", "missing", "bridge_hinge", "left_floor"]:
 		hinge["target_ids"] = ["center_bridge", second]
 		_expect_invalid(data, "second hinge target %s" % second)
 	hinge["target_ids"] = ["center_bridge", "lift"]
@@ -589,7 +589,7 @@ func _test_multiple_targets() -> void:
 	await process_frame
 	_expect(arena.level_loaded, "Runtime failed to load multiple targets.")
 	if arena.level_loaded:
-		_check_link_cables(arena, "bridge_hinge", ["center_bridge", "lift"])
+		_check_link_cables(arena, "bridge_hinge", ["center_bridge", "lift", "gate"])
 		_check_link_cables(arena, "weight_plate", ["pressure_bridge", "gate"])
 		await _check_hinge_targets(arena)
 		await _check_plate_targets(arena)
@@ -641,9 +641,14 @@ func _check_plate_targets(arena: LevelRuntimeArena) -> void:
 	var bridge := arena.get_level_object("pressure_bridge") as TogglePlatform
 	var gate := arena.get_level_object("gate") as TogglePlatform
 	var player := arena.get_level_object("player_start") as Player
+	var hinge := arena.get_level_object("bridge_hinge") as Hinge
+	var center := arena.get_level_object("center_bridge") as TogglePlatform
 	plate.body_entered.emit(player)
 	await create_timer(bridge.transition_time + 0.1).timeout
 	_expect(bridge.is_active and gate.is_active, "Plate did not activate both targets.")
+	hinge.receive_impulse(Vector2.RIGHT)
+	await create_timer(hinge.cooldown + 0.1).timeout
+	_expect(gate.is_active and not center.is_active, "Hinge should skip only the held gate.")
 	plate.body_exited.emit(player)
 	await create_timer(bridge.transition_time + 0.1).timeout
 	_expect(not bridge.is_active and not gate.is_active, "Plate did not release both targets.")
