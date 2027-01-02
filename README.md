@@ -69,5 +69,4 @@ godot --path .
 
 - [Разработка, тесты и сборка для браузера](docs/DEVELOPMENT.md)
 - [Дизайн игры и планы развития](docs/CONCEPT.md)
-- [Журнал работы](docs/WORKLOG.md)
 - [Исследование ретроигр](docs/RESEARCH.md)
