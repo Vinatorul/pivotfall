@@ -47,6 +47,9 @@ const TOOL_PLAYER_SPAWN := LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN
 const TOOL_DOUBLE_JUMP_PICKUP := (
 	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP
 )
+const TOOL_ARMOR_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_ARMOR_PICKUP
+const TOOL_INVINCIBILITY_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_INVINCIBILITY_PICKUP
+const TOOL_SHOOTING_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_SHOOTING_PICKUP
 const TOOL_PATROL_ENEMY := LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY
 const TOOL_SHOVE_ENEMY := LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY
 const TOOL_SHOOTER_ENEMY := LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY
@@ -73,6 +76,9 @@ const DRAW_ORDER := [
 	TOOL_CATAPULT_PLATFORM,
 	TOOL_SPIKE_TRAP,
 	TOOL_DOUBLE_JUMP_PICKUP,
+	TOOL_ARMOR_PICKUP,
+	TOOL_INVINCIBILITY_PICKUP,
+	TOOL_SHOOTING_PICKUP,
 	TOOL_PLAYER_SPAWN,
 	TOOL_PATROL_ENEMY,
 	TOOL_SHOVE_ENEMY,
@@ -83,6 +89,9 @@ const HIT_ORDER := [
 	TOOL_HINGE,
 	TOOL_PRESSURE_PLATE,
 	TOOL_DOUBLE_JUMP_PICKUP,
+	TOOL_ARMOR_PICKUP,
+	TOOL_INVINCIBILITY_PICKUP,
+	TOOL_SHOOTING_PICKUP,
 	TOOL_SHOOTER_ENEMY,
 	TOOL_SHOVE_ENEMY,
 	TOOL_PATROL_ENEMY,
@@ -146,9 +155,6 @@ const COLOR_HINGE_INNER := Color(0.302, 0.125, 0.098, 1.0)
 const COLOR_PRESSURE_PLATE := Color(0.498, 0.408, 0.188, 1.0)
 const COLOR_PRESSURE_PLATE_EDGE := Color(1.0, 0.82, 0.36, 1.0)
 const COLOR_PRESSURE_PLATE_OFF := Color(0.718, 0.376, 0.925, 0.9)
-const COLOR_DOUBLE_JUMP_OUTER := Color(0.439, 0.878, 0.816, 1.0)
-const COLOR_DOUBLE_JUMP_INNER := Color(0.071, 0.204, 0.251, 1.0)
-const COLOR_DOUBLE_JUMP_CHEVRON := Color(1.0, 0.82, 0.36, 1.0)
 const COLOR_LINK := Color(0.439, 0.827, 0.816, 0.38)
 const COLOR_LINK_SELECTED := Color(0.439, 0.878, 0.816, 0.95)
 const COLOR_LINK_BROKEN := Color(0.925, 0.365, 0.231, 0.95)
@@ -738,7 +744,7 @@ func _draw_point_object(object: Dictionary, view_rect: Rect2, alpha: float, ghos
 			_draw_vertical_platform(object, view_rect, alpha, preview)
 		TOOL_CATAPULT_PLATFORM:
 			_draw_catapult(object, view_rect, alpha, preview)
-		TOOL_DOUBLE_JUMP_PICKUP, TOOL_HINGE:
+		_ when object_type == TOOL_HINGE or object_type in LEVEL_OBJECT_CATALOG.PICKUP_TYPES:
 			_draw_diamond_object(object, view_rect, alpha)
 		_:
 			if preview and object_type == TOOL_SHOVE_ENEMY:
@@ -1257,20 +1263,7 @@ func _draw_diamond_object(object: Dictionary, view_rect: Rect2, alpha: float) ->
 		_draw_diamond(center, radius, _with_alpha(COLOR_HINGE_OUTER, alpha))
 		_draw_diamond(center, radius * 0.5, _with_alpha(COLOR_HINGE_INNER, alpha))
 		return
-	_draw_diamond(center, radius, _with_alpha(COLOR_DOUBLE_JUMP_OUTER, alpha))
-	_draw_diamond(center, radius * 0.62, _with_alpha(COLOR_DOUBLE_JUMP_INNER, alpha))
-	for offset: float in [-0.24, 0.28]:
-		var base := center + Vector2(0.0, offset * radius.y)
-		draw_colored_polygon(
-			PackedVector2Array(
-				[
-					base - Vector2(0.0, radius.y * 0.26),
-					base + Vector2(radius.x * 0.28, 0.0),
-					base - Vector2(radius.x * 0.28, 0.0),
-				]
-			),
-			_with_alpha(COLOR_DOUBLE_JUMP_CHEVRON, alpha)
-		)
+	UpgradeIcon.draw_icon(self, object["type"], center, radius, alpha)
 
 
 func _draw_diamond(center: Vector2, radius: Vector2, color: Color) -> void:

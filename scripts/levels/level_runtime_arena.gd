@@ -251,15 +251,13 @@ func get_help_text() -> String:
 			"\n\nПлита нажата, пока на ней стоит герой или враг. "
 			+ "Когда плита свободна, механизм возвращается в исходное состояние."
 		)
-	if types.has("double_jump_pickup"):
-		text += (
-			"\n\nУсилитель даёт второй прыжок в воздухе. " + "Подбери его и нажми прыжок ещё раз."
-		)
-	text += (
-		"\n\nУдар отбрасывает. Устраняй врагов окружением. "
-		+ "Касание врага, его атака, яма и шипы смертельны."
-	)
-	return text
+	for kind: String in UpgradePickup.HINTS:
+		if types.has(kind):
+			text += "\n\n" + UpgradePickup.HINTS[kind]
+	text += "\n\nУдар отбрасывает. Устраняй врагов окружением. "
+	if types.has("armor_pickup") or types.has("invincibility_pickup"):
+		return text + "Даже с защитой падение в яму смертельно."
+	return text + "Касание врага, его атака, яма и шипы смертельны."
 
 
 func _request_pause(mode: CampaignPauseMenu.Mode = CampaignPauseMenu.Mode.MENU) -> void:

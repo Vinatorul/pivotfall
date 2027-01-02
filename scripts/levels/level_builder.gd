@@ -25,9 +25,7 @@ const CATAPULT_PLATFORM_SCENE := preload(
 const VERTICAL_PLATFORM_SCENE := preload(
 	"res://scenes/vertical_platform.tscn"
 )
-const DOUBLE_JUMP_PICKUP_SCENE := preload(
-	"res://scenes/double_jump_pickup.tscn"
-)
+const UPGRADE_SCENE := preload("res://scenes/upgrade_pickup.tscn")
 const TOGGLE_PLATFORM_SCENE := preload(
 	"res://scenes/toggle_platform.tscn"
 )
@@ -51,7 +49,10 @@ const OBJECT_SCENES := {
 	LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM: CATAPULT_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_PISTON: VERTICAL_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM: VERTICAL_PLATFORM_SCENE,
-	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP: DOUBLE_JUMP_PICKUP_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP: UPGRADE_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_ARMOR_PICKUP: UPGRADE_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_INVINCIBILITY_PICKUP: UPGRADE_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_SHOOTING_PICKUP: UPGRADE_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_HINGE: HINGE_SCENE,
 }
 
@@ -158,6 +159,8 @@ static func _configure_borders(arena: Node, canvas: Dictionary) -> void:
 
 
 static func _spike_hit(body: Node2D, spike: SpikeTrap, resolver: Callable) -> void:
+	if body is Player and body.defer_protected_contact(spike, _spike_hit.bind(spike, resolver)):
+		return
 	resolver.call(body, Player.DefeatCause.HAZARD, -spike.global_transform.y)
 
 
@@ -224,6 +227,9 @@ static func _configure_point_object(node: Node2D, definition: Dictionary) -> voi
 	var type: String = definition["type"]
 	node.position = _vector_from(definition["position"])
 	node.call("configure_size", LEVEL_OBJECT_CATALOG.object_size(definition))
+	if node is UpgradePickup:
+		node.upgrade_type = type
+		node.duration_seconds = definition.get("duration_seconds", INF)
 	if node is VerticalPlatform:
 		node.is_piston = type == LEVEL_OBJECT_CATALOG.TYPE_PISTON
 		node.travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)

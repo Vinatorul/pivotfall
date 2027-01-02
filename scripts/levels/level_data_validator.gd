@@ -422,6 +422,9 @@ static func _read_point(
 		OBJECT_CATALOG.TYPE_HINGE:
 			keys.append_array(["target_id", "target_ids"])
 			data.merge(_read_link_fields(object, path, errors))
+		_ when data["type"] in OBJECT_CATALOG.PICKUP_TYPES:
+			keys.append("duration_seconds")
+			_read_pickup_duration(object, data, path, errors)
 	var fields := OBJECT_CATALOG.behavior(data).keys()
 	if not fields.is_empty():
 		keys.append_array(fields)
@@ -429,6 +432,15 @@ static func _read_point(
 		_read_behavior(object, data, fields, path, errors)
 	_reject_unknown_keys(object, keys, path, errors)
 	_read_point_geometry(object, data, path, canvas_size, errors)
+
+
+static func _read_pickup_duration(
+	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
+) -> void:
+	if object.has("duration_seconds"):
+		data["duration_seconds"] = _read_finite_number(
+			object["duration_seconds"], path + ".duration_seconds", errors, 0.001, 3600.0
+		)
 
 
 static func _read_patrol_settings(
@@ -503,7 +515,7 @@ static func _validate_point_playfield(data: Dictionary, errors: Array[String]) -
 				errors.append(
 					"Object '%s' travel must fit inside the runtime playfield." % data["id"]
 				)
-		OBJECT_CATALOG.TYPE_HINGE, OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP:
+		var kind when kind == OBJECT_CATALOG.TYPE_HINGE or kind in OBJECT_CATALOG.PICKUP_TYPES:
 			_validate_radial_playfield_bounds(
 				data["position"], OBJECT_CATALOG.point_clearance(data), data["id"], errors
 			)

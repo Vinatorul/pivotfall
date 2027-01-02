@@ -34,6 +34,8 @@ func _on_body_entered(body: Node2D) -> void:
 	if body.has_method("is_liquid_lethal"):
 		lethal = body.call("is_liquid_lethal", kind)
 	if lethal:
+		if body is Player and body.defer_protected_contact(self, _on_body_entered):
+			return
 		lethal_contact.emit(body)
 	elif kind == LevelObjectCatalog.TYPE_WATER:
 		body.set_meta(WATER_CONTACTS, int(body.get_meta(WATER_CONTACTS, 0)) + 1)

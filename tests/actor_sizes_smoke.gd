@@ -8,7 +8,7 @@ const ACTOR_SCENES := [
 ]
 const SENSOR_SCENES := [
 	preload("res://scenes/hinge.tscn"),
-	preload("res://scenes/double_jump_pickup.tscn"),
+	preload("res://scenes/upgrade_pickup.tscn"),
 ]
 
 var failures: Array[String] = []
@@ -75,7 +75,7 @@ func _test_gun(shooter: ShooterEnemy, dimensions: Vector2) -> void:
 func _test_sensor(scene: PackedScene, dimensions: Vector2) -> void:
 	var sensor := scene.instantiate() as Area2D
 	sensor.call("configure_size", dimensions)
-	if sensor is DoubleJumpPickup:
+	if sensor is UpgradePickup:
 		sensor.pulse_scale = 0.0
 	root.add_child(sensor)
 	var shape := (sensor.get_node("CollisionShape2D") as CollisionShape2D).shape

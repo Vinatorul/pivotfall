@@ -480,6 +480,9 @@ func _fixture_objects() -> Array[Dictionary]:
 		{"id": "piston", "type": CATALOG.TYPE_PISTON, "position": [640, 100]},
 		{"id": "lift", "type": CATALOG.TYPE_VERTICAL_PLATFORM, "position": [860, 100]},
 		{"id": "double_jump", "type": CATALOG.TYPE_DOUBLE_JUMP_PICKUP, "position": [360, 200]},
+		{"id": "armor", "type": CATALOG.TYPE_ARMOR_PICKUP, "position": [420, 200]},
+		{"id": "invincible", "type": CATALOG.TYPE_INVINCIBILITY_PICKUP, "position": [480, 200]},
+		{"id": "shooting", "type": CATALOG.TYPE_SHOOTING_PICKUP, "position": [540, 200]},
 		{"id": "bridge", "type": CATALOG.TYPE_TOGGLE_PLATFORM, "rect": [520, 400, 120, 20]},
 		{"id": "gate", "type": CATALOG.TYPE_TOGGLE_WALL, "rect": [700, 300, 20, 140]},
 		{
