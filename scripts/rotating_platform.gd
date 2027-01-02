@@ -31,6 +31,8 @@ const SAFE_GAP := 32.0
 @export var launch_impulse := Vector2(700.0, -280.0)
 @export var clearance_impulse := Vector2(420.0, -360.0)
 
+var _launch_bodies: Array[Node2D] = []
+
 @onready var visual_pivot: Node2D = $VisualPivot
 @onready var body_visual: Polygon2D = $VisualPivot/Body
 @onready var edge_visual: Polygon2D = $VisualPivot/TopEdge
@@ -143,15 +145,19 @@ func request_toggle() -> bool:
 	return true
 
 
+func is_launching(body: Node2D) -> bool:
+	return body in _launch_bodies and body.global_position.y < global_position.y
+
+
 func _run_launch_cycle() -> void:
 	await get_tree().create_timer(warning_time, false).timeout
 	if not is_inside_tree():
 		return
 	warning_pulse.finish()
 
-	var launch_bodies := _get_bodies_in(launch_area)
-	_apply_impulse(launch_bodies, _directed(launch_impulse))
-	launched.emit(launch_bodies.size())
+	_launch_bodies = _get_bodies_in(launch_area)
+	_apply_impulse(_launch_bodies, _directed(launch_impulse))
+	launched.emit(_launch_bodies.size())
 	rest_collision.set_deferred("disabled", true)
 	await get_tree().physics_frame
 	if not is_inside_tree():
@@ -168,6 +174,7 @@ func _run_launch_cycle() -> void:
 		swing_out_time
 	)
 	await swing_tween.finished
+	_launch_bodies.clear()
 	if active_tween == swing_tween:
 		active_tween = null
 	if is_cancelling or not is_inside_tree():

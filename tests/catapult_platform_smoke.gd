@@ -24,6 +24,7 @@ func _run() -> void:
 	_test_builtin_schema_and_preview()
 	await _test_builder_forward_reference()
 	await _test_launch_extremes()
+	await _test_underside_spikes()
 	await _test_clearance_fallback()
 	await _test_arena_04_real_launch_and_clear()
 	await _test_editor_vertical_slice()
@@ -503,6 +504,61 @@ func _test_launch_extremes() -> void:
 			% int(start_x)
 		)
 		await _cleanup_current_scene()
+
+
+func _make_spiked_catapult_level() -> Dictionary:
+	var level := _make_forward_reference_level()
+	_object_by_id(level, "left_floor")["rect"] = [32, 496, 368, 44]
+	_object_by_id(level, "right_floor")["rect"] = [560, 496, 368, 44]
+	_object_by_id(level, "player_start")["position"] = [60, 360]
+	_object_by_id(level, "patrol_1")["position"] = [420, 180]
+	_object_by_id(level, "patrol_1")["speed"] = 65
+	_object_by_id(level, "catapult_1")["position"] = [340, 240]
+	_object_by_id(level, "catapult_hinge")["position"] = [60, 460]
+	level["objects"].append({"id": "spikes", "type": "spike_trap", "rect": [340, 250, 180, 20]})
+	return level
+
+
+func _test_underside_spikes() -> void:
+	var arena := await _create_embedded_runtime(_make_spiked_catapult_level())
+	if not is_instance_valid(arena) or not arena.level_loaded:
+		failures.append("Spiked catapult level did not load.")
+		await _cleanup_current_scene()
+		return
+	arena.clear_restart_delay = 10.0
+	var enemy := arena.get_level_object("patrol_1") as PatrolEnemy
+	for _frame in 30:
+		await physics_frame
+	_expect(enemy.is_on_floor(), "Patrol did not land on the catapult.")
+	await _press_physical_key(KEY_X)
+	for _frame in 60:
+		await physics_frame
+	_expect(
+		(
+			is_instance_valid(enemy)
+			and enemy.global_position.x > 560.0
+			and arena.enemies_remaining == 1
+			and arena.pending_outcome == Arena.Outcome.NONE
+		),
+		"Underside spikes should let the catapult launch the patrol across the pit."
+	)
+	if is_instance_valid(enemy):
+		await _check_hit_from_below(arena, enemy)
+	await _cleanup_current_scene()
+
+
+func _check_hit_from_below(arena: LevelRuntimeArena, enemy: PatrolEnemy) -> void:
+	var catapult := arena.get_level_object("catapult_1") as RotatingPlatform
+	catapult.warning_time = 0.0
+	catapult.request_toggle()
+	_expect(await _wait_for_active_tween(catapult), "Catapult did not swing again.")
+	enemy.global_position = Vector2(370, 295)
+	enemy.receive_impulse(Vector2.UP * 400.0)
+	for _frame in 10:
+		await physics_frame
+		if arena.enemies_remaining == 0:
+			break
+	_expect(arena.enemies_remaining == 0, "Patrol survived jumping into moving spikes from below.")
 
 
 func _test_clearance_fallback() -> void:
