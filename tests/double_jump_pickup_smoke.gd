@@ -160,9 +160,7 @@ func _test_builder_collection_and_jump_contract() -> void:
 
 	var player := runtime.get_level_object("player_start") as Player
 	var enemy := runtime.get_level_object("patrol_1") as PatrolEnemy
-	var pickup := (
-		runtime.get_level_object("double_jump") as DoubleJumpPickup
-	)
+	var pickup := runtime.get_level_object("double_jump") as UpgradePickup
 	var collision := (
 		pickup.get_node_or_null("CollisionShape2D") as CollisionShape2D
 		if is_instance_valid(pickup)
@@ -336,9 +334,7 @@ func _test_builder_collection_and_jump_contract() -> void:
 	var fresh_player := (
 		fresh_runtime.get_level_object("player_start") as Player
 	)
-	var fresh_pickup := (
-		fresh_runtime.get_level_object("double_jump") as DoubleJumpPickup
-	)
+	var fresh_pickup := fresh_runtime.get_level_object("double_jump") as UpgradePickup
 	_expect(
 		is_instance_valid(fresh_player)
 		and is_instance_valid(fresh_pickup)
@@ -430,7 +426,7 @@ func _test_editor_vertical_slice() -> void:
 	await physics_frame
 	var playtest := editor.playtest_runtime as LevelRuntimeArena
 	var playtest_pickup := (
-		playtest.get_level_object(duplicate_id) as DoubleJumpPickup
+		playtest.get_level_object(duplicate_id) as UpgradePickup
 		if is_instance_valid(playtest)
 		else null
 	)

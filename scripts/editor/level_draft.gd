@@ -83,14 +83,14 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		if key in ["id", "type"]:
 			continue
 		object[key] = values[key]
+	if values.has("duration_seconds") and values["duration_seconds"] == null:
+		object.erase("duration_seconds")
 	for flag: String in ["shoot_through", "ice"]:
 		if object.get(flag) == false:
 			object.erase(flag)
 	if LevelObjectCatalog.is_lift(object["type"]):
 		_omit_lift_defaults(object)
-	elif (
-		object["type"] == LevelObjectCatalog.TYPE_PATROL_ENEMY and object.get("variant") == "normal"
-	):
+	elif object.type == LevelObjectCatalog.TYPE_PATROL_ENEMY and object.get("variant") == "normal":
 		object.erase("variant")
 	if values.has("launch_impulse") and not values.has("landing_y"):
 		object.erase("landing_y")

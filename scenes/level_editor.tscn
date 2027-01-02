@@ -324,6 +324,33 @@ text = "J  2-Й ПРЫЖОК"
 focus_mode = 0
 theme_override_font_sizes/font_size = 12
 
+[node name="ArmorButton" type="Button" parent="EditorView/PalettePanel/ToolScroll/ToolList"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+toggle_mode = true
+text = "A  БРОНЯ"
+tooltip_text = "Защищает от одного удара"
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+
+[node name="InvincibilityButton" type="Button" parent="EditorView/PalettePanel/ToolScroll/ToolList"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+toggle_mode = true
+text = "V  НЕУЯЗВИМОСТЬ"
+tooltip_text = "Защищает от врагов и шипов. Время действия задаётся в свойствах"
+focus_mode = 0
+theme_override_font_sizes/font_size = 11
+
+[node name="ShootingButton" type="Button" parent="EditorView/PalettePanel/ToolScroll/ToolList"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+toggle_mode = true
+text = "F  СТРЕЛЬБА"
+tooltip_text = "Кнопка удара выпускает снаряд"
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+
 [node name="EnemiesLabel" type="Label" parent="EditorView/PalettePanel/ToolScroll/ToolList"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.439, 0.502, 0.616, 1)

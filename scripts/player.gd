@@ -16,6 +16,7 @@ signal double_jump_unlocked
 const IMPACT_BURST_SCRIPT := preload(
 	"res://scripts/effects/impact_burst.gd"
 )
+const PROJECTILE_SCENE := preload("res://scenes/shooter_projectile.tscn")
 const VISUAL_HALF_HEIGHT := 20.0
 const RUN_ANIMATION_MIN_SPEED := 18.0
 const KNOCKBACK_DRAG := 520.0
@@ -107,18 +108,28 @@ enum DefeatCause {
 @export var knockback_drag := KNOCKBACK_DRAG
 
 var _floor_contact := KinematicCollision2D.new()
+var _upgrades: Dictionary[String, float] = {}
+var _protected_contacts: Dictionary[int, Callable] = {}
 
 @onready var fall_visual_pivot: Node2D = $FallVisualPivot
 @onready var visual: Node2D = $FallVisualPivot/Visual
 @onready var attack_pivot: Node2D = $AttackPivot
 @onready var attack_area: Area2D = $AttackPivot/AttackArea
 @onready var attack_visual: Polygon2D = $AttackPivot/AttackVisual
+@onready var _equipment: Dictionary[String, CanvasItem] = {
+	LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP: $FallVisualPivot/Visual/Boots,
+	LevelObjectCatalog.TYPE_ARMOR_PICKUP: $FallVisualPivot/Visual/Shield,
+	LevelObjectCatalog.TYPE_INVINCIBILITY_PICKUP: $FallVisualPivot/Visual/Aura,
+	LevelObjectCatalog.TYPE_SHOOTING_PICKUP: $FallVisualPivot/Visual/Blaster,
+}
 
 var gravity: float = float(
 	ProjectSettings.get_setting("physics/2d/default_gravity", 1500.0)
 )
 var jump_requested := false
-var has_double_jump := false
+var has_double_jump: bool:
+	get:
+		return _upgrades.has(LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP)
 var air_jump_available := false
 var attack_requested := false
 var facing_direction := 1.0
@@ -227,6 +238,9 @@ func _physics_process(delta: float) -> void:
 		_process_fall_defeat_physics(delta)
 		return
 
+	_update_upgrades(delta)
+	if is_defeated:
+		return
 	var was_grounded := is_on_floor()
 	_update_attack_timers(delta)
 
@@ -362,14 +376,60 @@ func receive_impulse(impulse: Vector2) -> void:
 
 
 func unlock_double_jump() -> bool:
-	if is_defeated or is_clear_celebrating:
-		return false
-	if has_double_jump:
-		return true
+	return collect_upgrade(LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP)
 
-	has_double_jump = true
-	air_jump_available = true
-	double_jump_unlocked.emit()
+
+func collect_upgrade(kind: String, seconds := INF) -> bool:
+	if is_defeated or is_clear_celebrating or kind not in _equipment or seconds <= 0.0:
+		return false
+	var newly_active := not _upgrades.has(kind)
+	_upgrades[kind] = maxf(_upgrades.get(kind, 0.0), seconds)
+	_equipment[kind].show()
+	if kind == LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP and newly_active:
+		air_jump_available = true
+		double_jump_unlocked.emit()
+	return true
+
+
+func _update_upgrades(delta: float) -> void:
+	if _upgrades.is_empty():
+		return
+	for kind: String in _upgrades.keys():
+		_upgrades[kind] -= delta
+		if _upgrades[kind] <= 0.0:
+			_remove_upgrade(kind)
+	if not _protected_contacts.is_empty() and not _is_invincible():
+		for id: int in _protected_contacts:
+			var area := instance_from_id(id) as Area2D
+			if is_instance_valid(area) and area.monitoring and area.overlaps_body(self):
+				_protected_contacts[id].call(self)
+		_protected_contacts.clear()
+
+
+func _remove_upgrade(kind: String) -> void:
+	_upgrades.erase(kind)
+	_equipment[kind].hide()
+	if kind == LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP:
+		air_jump_available = false
+
+
+func _is_invincible() -> bool:
+	return _upgrades.has(LevelObjectCatalog.TYPE_INVINCIBILITY_PICKUP)
+
+
+func defer_protected_contact(area: Area2D, hit: Callable) -> bool:
+	if not _is_invincible():
+		return false
+	_protected_contacts[area.get_instance_id()] = hit
+	return true
+
+
+func _blocks_hit() -> bool:
+	if _is_invincible():
+		return true
+	if not _upgrades.has(LevelObjectCatalog.TYPE_ARMOR_PICKUP):
+		return false
+	_remove_upgrade(LevelObjectCatalog.TYPE_ARMOR_PICKUP)
 	return true
 
 
@@ -385,6 +445,8 @@ func receive_lethal_hit(
 		return false
 
 	var uses_combat_defeat := _uses_combat_defeat(cause)
+	if uses_combat_defeat and _blocks_hit():
+		return false
 	is_defeated = true
 	defeat_cause = cause
 	defeat_impact_direction = impact_direction.normalized()
@@ -520,10 +582,25 @@ func _start_attack() -> void:
 	attack_time_remaining = attack_active_time
 	attack_cooldown_remaining = attack_cooldown
 	struck_targets.clear()
-	attack_visual.visible = true
-	attack_area.monitoring = true
+	var shooting := _upgrades.has(LevelObjectCatalog.TYPE_SHOOTING_PICKUP)
+	attack_visual.visible = not shooting
+	attack_area.monitoring = not shooting
+	if shooting:
+		_fire_projectile()
 	attack_pose_progress = 0.0
 	_apply_attack_pose(attack_pose_progress)
+
+
+func _fire_projectile() -> void:
+	var projectile := PROJECTILE_SCENE.instantiate() as ShooterProjectile
+	var shot_scale := minf(1.0, fall_visual_pivot.scale.y)
+	projectile.scale *= shot_scale
+	projectile.collision_radius *= shot_scale
+	projectile.horizontal_impulse = attack_horizontal_impulse
+	projectile.vertical_impulse = attack_vertical_impulse
+	get_parent().add_child(projectile)
+	var origin := global_position + Vector2(0, 4) * fall_visual_pivot.scale
+	projectile.launch(origin, Vector2(facing_direction, 0), self)
 
 
 func _finish_attack() -> void:

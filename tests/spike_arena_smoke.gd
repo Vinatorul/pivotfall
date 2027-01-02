@@ -156,9 +156,7 @@ func _test_intended_solution(data: Dictionary) -> void:
 
 	var player := arena.get_level_object("player_start") as Player
 	var patrol := arena.get_level_object("patrol_1") as PatrolEnemy
-	var pickup := (
-		arena.get_level_object("double_jump_1") as DoubleJumpPickup
-	)
+	var pickup := arena.get_level_object("double_jump_1") as UpgradePickup
 	var spikes := arena.get_level_object("center_spikes") as Area2D
 	_expect_runtime_composition(arena, player, patrol, spikes)
 	_expect(
