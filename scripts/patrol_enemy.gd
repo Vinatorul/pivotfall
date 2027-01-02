@@ -6,7 +6,7 @@ signal crushed(enemy: PatrolEnemy, direction: Vector2)
 const VARIANT_HINTS := {
 	"normal": "Патрульный разворачивается у края. Его можно сбросить в яму или на шипы.",
 	"armored": "Щит защищает от шипов. Враг всё ещё может упасть в яму.",
-	"sniper_only": "Сбросить мишень в яму можно только выстрелом стрелка.",
+	"sniper_only": "Сбросить мишень в яму можно только выстрелом из бластера или пулей стрелка.",
 	"crush_only": "Глыбу можно только раздавить лифтом. Из ямы она вернётся на старт.",
 	"drowns": "Враг с каплей тонет при касании воды.",
 	"lava_proof": "Враг с пламенем не боится лавы.",
@@ -222,10 +222,10 @@ func is_liquid_lethal(kind: String) -> bool:
 	return kind == "lava" and variant_id not in ["lava_proof", "crush_only"]
 
 
-func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
-	if variant_id == "sniper_only" and not from_shooter:
+func receive_impulse(impulse: Vector2, from_projectile := false) -> void:
+	if variant_id == "sniper_only" and not from_projectile:
 		return
-	_shot_knockback = from_shooter
+	_shot_knockback = from_projectile
 	_apply_knockback(impulse)
 
 
