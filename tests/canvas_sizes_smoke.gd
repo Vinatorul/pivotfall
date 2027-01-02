@@ -64,7 +64,7 @@ func _test_drag_rects() -> void:
 
 func _test_point_bounds() -> void:
 	for type_id in LevelObjectCatalog.category_types(LevelObjectCatalog.Category.POINT):
-		if type_id in ["vertical_platform", "catapult_platform"]:
+		if LevelObjectCatalog.is_lift(type_id) or type_id == "catapult_platform":
 			continue
 		var point := {"id": "test", "type": type_id, "position": [200, 200], "size": [91, 13]}
 		canvas.set_document({"objects": [point]})

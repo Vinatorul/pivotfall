@@ -21,6 +21,7 @@ const RUN_ANIMATION_MIN_SPEED := 18.0
 const KNOCKBACK_DRAG := 520.0
 const KNOCKBACK_LOCK_TIME := 0.22
 const GROUND_DECELERATION := 2300.0
+const ICE_TRACTION := 0.18
 const MAXIMUM_FALL_SPEED := 900.0
 
 enum LocomotionPose {
@@ -35,6 +36,7 @@ enum DefeatCause {
 	COMBAT,
 	FALL,
 	HAZARD,
+	LAVA,
 }
 
 @export_category("Movement")
@@ -103,6 +105,8 @@ enum DefeatCause {
 @export_category("Knockback")
 @export var knockback_lock_time := KNOCKBACK_LOCK_TIME
 @export var knockback_drag := KNOCKBACK_DRAG
+
+var _floor_contact := KinematicCollision2D.new()
 
 @onready var fall_visual_pivot: Node2D = $FallVisualPivot
 @onready var visual: Node2D = $FallVisualPivot/Visual
@@ -245,13 +249,12 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, knockback_drag * delta)
 	else:
 		var acceleration := ground_acceleration if is_on_floor() else air_acceleration
+		var traction := ICE_TRACTION if _on_ice() else 1.0
 		if is_zero_approx(direction):
-			velocity.x = move_toward(velocity.x, 0.0, ground_deceleration * delta)
+			velocity.x = move_toward(velocity.x, 0.0, ground_deceleration * traction * delta)
 		else:
 			velocity.x = move_toward(
-				velocity.x,
-				direction * move_speed,
-				acceleration * delta
+				velocity.x, direction * move_speed, acceleration * traction * delta
 			)
 			facing_direction = signf(direction)
 			visual.scale.x = facing_direction
@@ -293,10 +296,10 @@ func _physics_process(delta: float) -> void:
 
 	var incoming := velocity
 	var landing_speed := maxf(velocity.y, 0.0)
-	move_and_slide()
+	LiquidZone.move_actor(self)
 	if is_on_floor():
 		air_jump_available = has_double_jump
-	BouncySurface.bounce(self, incoming)
+	BouncySurface.bounce(self, incoming, receive_impulse)
 	_update_locomotion_animation(
 		delta,
 		was_grounded,
@@ -304,6 +307,13 @@ func _physics_process(delta: float) -> void:
 		landing_speed,
 		controls_locked
 	)
+
+
+func _on_ice() -> bool:
+	if not is_on_floor() or not test_move(global_transform, Vector2.DOWN, _floor_contact):
+		return false
+	var floor_body := _floor_contact.get_collider() as LevelSolidRect
+	return is_instance_valid(floor_body) and floor_body.is_ice
 
 
 func _process_fall_defeat_physics(delta: float) -> void:
@@ -366,7 +376,7 @@ func unlock_double_jump() -> bool:
 
 
 static func _uses_combat_defeat(cause: int) -> bool:
-	return cause == DefeatCause.COMBAT or cause == DefeatCause.HAZARD
+	return cause in [DefeatCause.COMBAT, DefeatCause.HAZARD, DefeatCause.LAVA]
 
 
 func receive_lethal_hit(

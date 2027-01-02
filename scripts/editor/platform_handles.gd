@@ -53,16 +53,14 @@ static func resize(object: Dictionary, side: Vector2, delta: Vector2) -> Diction
 
 
 static func _centered(object: Dictionary, axis: int) -> bool:
-	return (
-		not object.has("rect") and (axis == 1 or object["type"] == CATALOG.TYPE_VERTICAL_PLATFORM)
-	)
+	return not object.has("rect") and (axis == 1 or CATALOG.is_lift(object["type"]))
 
 
 static func _limits(object: Dictionary) -> Rect2:
 	match object["type"]:
 		CATALOG.TYPE_SOLID_RECT:
 			return Rect2(0, 0, LevelDataValidator.CANVAS_WIDTH, LevelDataValidator.CANVAS_HEIGHT)
-		CATALOG.TYPE_VERTICAL_PLATFORM:
+		CATALOG.TYPE_VERTICAL_PLATFORM, CATALOG.TYPE_PISTON:
 			var reversed := Rect2(PLAYFIELD.position - CATALOG.lift_offset(object), PLAYFIELD.size)
 			return PLAYFIELD.intersection(reversed)
 		CATALOG.TYPE_CATAPULT_PLATFORM:
@@ -74,7 +72,7 @@ static func max_travel(lift: Dictionary) -> int:
 	var deck := CATALOG.object_rect(lift)
 	var direction: Vector2 = CATALOG.LIFT_DIRECTIONS[lift.get("travel_direction", "down")]
 	var limit := PLAYFIELD.end
-	if direction == Vector2.LEFT:
+	if direction in [Vector2.LEFT, Vector2.UP]:
 		limit = PLAYFIELD.position
 	var extent := deck.size.dot(direction.abs()) * 0.5
 	return floori((limit - deck.get_center()).dot(direction) - extent)

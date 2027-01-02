@@ -25,6 +25,7 @@ func _run() -> void:
 	await _test_walk_onto_spring()
 	await _test_one_way()
 	await _test_wall()
+	await _test_sniper_target()
 	await _test_borders()
 	await _test_lift()
 	await _test_side_of_lift()
@@ -171,6 +172,21 @@ func _test_wall() -> void:
 		_expect(player.velocity.x < -250 and player.position.x < 310, "Player stuck on gate.")
 		_expect(foe.velocity.x > 250 and foe.position.x > 384, enemy + " stuck on gate.")
 		_expect(foe.patrol_direction == 1, enemy + " turned back towards the gate.")
+		arena.free()
+
+
+func _test_sniper_target() -> void:
+	var wall := DECK.merged({"rect": [480, 100, 20, 300]}, true)
+	for shot in [false, true]:
+		var arena := _build([wall])
+		var foe := arena.level_objects.foe as PatrolEnemy
+		foe.variant_id = "sniper_only"
+		if shot:
+			foe.receive_impulse(Vector2(-400, -150), true)
+		await _frames(8)
+		_expect(foe.position.x > 530 and foe.velocity.x > 0, "Target stuck against spring.")
+		_expect(foe.patrol_direction == 1, "Target turned back towards spring.")
+		_expect(foe.survives_fall() != shot, "Bounce changed the cause of the knockback.")
 		arena.free()
 
 

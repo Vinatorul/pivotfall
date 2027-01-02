@@ -24,10 +24,14 @@ const TOOL_SELECT := "select"
 const TOOL_SOLID := LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT
 const TOOL_ONE_WAY := "one_way"
 const TOOL_GRATE := "grate"
+const TOOL_ICE := "ice"
+const TOOL_WATER := LEVEL_OBJECT_CATALOG.TYPE_WATER
+const TOOL_LAVA := LEVEL_OBJECT_CATALOG.TYPE_LAVA
 const SOLID_PRESETS := {
 	TOOL_SOLID: {"one_way": false},
 	TOOL_ONE_WAY: {"one_way": true},
 	TOOL_GRATE: {"one_way": false, "shoot_through": true},
+	TOOL_ICE: {"one_way": false, "ice": true},
 }
 const TOOL_SPIKE_TRAP := LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP
 const TOOL_PLAYER := LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN
@@ -39,12 +43,13 @@ const TOOL_SHOVE := LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY
 const TOOL_SHOOTER := LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY
 const TOOL_CATAPULT := LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM
 const TOOL_LIFT := LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
+const TOOL_PISTON := LEVEL_OBJECT_CATALOG.TYPE_PISTON
 const TOOL_TOGGLE := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
 const TOOL_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
 const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
 
-const LIFT_DIRECTION_LABELS := {"down": "ВНИЗ", "left": "ВЛЕВО", "right": "ВПРАВО"}
+const LIFT_DIRECTION_LABELS := {"down": "ВНИЗ", "left": "ВЛЕВО", "right": "ВПРАВО", "up": "ВВЕРХ"}
 const SETTING_LABELS := {
 	"patrol_speed": "ПАТРУЛЬ",
 	"detection_range": "РАДИУС",
@@ -100,6 +105,9 @@ var linking_target_id := ""
 )
 @onready var one_way_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/OneWayButton
 @onready var grate_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/GrateButton
+@onready var ice_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/IceButton
+@onready var water_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/WaterButton
+@onready var lava_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/LavaButton
 @onready var spike_button: Button = (
 	$EditorView/PalettePanel/ToolScroll/ToolList/SpikeButton
 )
@@ -130,6 +138,7 @@ var linking_target_id := ""
 @onready var lift_button: Button = (
 	$EditorView/PalettePanel/ToolScroll/ToolList/LiftButton
 )
+@onready var piston_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/PistonButton
 @onready var hinge_button: Button = (
 	$EditorView/PalettePanel/ToolScroll/ToolList/HingeButton
 )
@@ -197,6 +206,9 @@ var linking_target_id := ""
 	TOOL_SOLID: solid_button,
 	TOOL_ONE_WAY: one_way_button,
 	TOOL_GRATE: grate_button,
+	TOOL_ICE: ice_button,
+	TOOL_WATER: water_button,
+	TOOL_LAVA: lava_button,
 	TOOL_SPIKE_TRAP: spike_button,
 	TOOL_PLAYER: player_button,
 	TOOL_DOUBLE_JUMP_PICKUP: double_jump_button,
@@ -207,6 +219,7 @@ var linking_target_id := ""
 	TOOL_WALL: wall_button,
 	TOOL_CATAPULT: catapult_button,
 	TOOL_LIFT: lift_button,
+	TOOL_PISTON: piston_button,
 	TOOL_HINGE: hinge_button,
 	TOOL_PRESSURE_PLATE: pressure_plate_button,
 }
@@ -532,6 +545,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_set_tool(TOOL_ONE_WAY)
 		KEY_G:
 			_set_tool(TOOL_GRATE)
+		KEY_I:
+			_set_tool(TOOL_ICE)
+		KEY_W:
+			_set_tool(TOOL_WATER)
+		KEY_L:
+			_set_tool(TOOL_LAVA)
 		KEY_K:
 			_set_tool(TOOL_SPIKE_TRAP)
 		KEY_2:
@@ -552,6 +571,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_set_tool(TOOL_CATAPULT)
 		KEY_9:
 			_set_tool(TOOL_LIFT)
+		KEY_T:
+			_set_tool(TOOL_PISTON)
 		KEY_0:
 			_set_tool(TOOL_WALL)
 		KEY_P:
@@ -772,6 +793,8 @@ func _object_tool(object: Dictionary) -> String:
 		return TOOL_ONE_WAY
 	if object.get("shoot_through", false):
 		return TOOL_GRATE
+	if object.get("ice", false):
+		return TOOL_ICE
 	return object["type"]
 
 
@@ -791,16 +814,10 @@ func _place_object(object_type: String, payload: Variant) -> void:
 			var solid := {"id": selected_id, "type": TOOL_SOLID, "rect": payload}
 			solid.merge(SOLID_PRESETS.get(active_tool, SOLID_PRESETS[TOOL_SOLID]))
 			draft.add_object(solid)
-		TOOL_SPIKE_TRAP:
-			var object_id := draft.make_unique_id("spikes")
-			selected_id = object_id
-			draft.add_object(
-				{
-					"id": object_id,
-					"type": TOOL_SPIKE_TRAP,
-					"rect": (payload as Array).duplicate(),
-				}
-			)
+		TOOL_SPIKE_TRAP, TOOL_WATER, TOOL_LAVA:
+			var prefix := "spikes" if object_type == TOOL_SPIKE_TRAP else object_type
+			selected_id = draft.make_unique_id(prefix)
+			draft.add_object({"id": selected_id, "type": object_type, "rect": payload})
 		TOOL_PLAYER:
 			var existing := draft.find_first_object_of_type(TOOL_PLAYER)
 			if existing.is_empty():
@@ -895,16 +912,9 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					"position": (payload as Array).duplicate(),
 				}
 			)
-		TOOL_LIFT:
-			var object_id := draft.make_unique_id("lift")
-			selected_id = object_id
-			draft.add_object(
-				{
-					"id": object_id,
-					"type": TOOL_LIFT,
-					"position": (payload as Array).duplicate(),
-				}
-			)
+		TOOL_LIFT, TOOL_PISTON:
+			selected_id = draft.make_unique_id("lift" if object_type == TOOL_LIFT else "piston")
+			draft.add_object({"id": selected_id, "type": object_type, "position": payload})
 		TOOL_HINGE:
 			var object_id := draft.make_unique_id("hinge")
 			selected_id = object_id
@@ -1034,7 +1044,7 @@ func _active_link_source_type() -> String:
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Сначала добавьте механизм на поле."
-	return "Сначала нужна платформа, ворота или лифт."
+	return "Сначала нужна платформа, ворота, лифт или поршень."
 
 
 func _choose_link_target_notice(source_id: String, source_type: String) -> String:
@@ -1046,7 +1056,7 @@ func _choose_link_target_notice(source_id: String, source_type: String) -> Strin
 func _invalid_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Цель шарнира должна быть поддерживаемым механизмом."
-	return "С плитой можно связать платформу, ворота или лифт."
+	return "С плитой можно связать платформу, ворота, лифт или поршень."
 
 
 func _link_targets(source_type: String) -> Array[String]:
@@ -1098,15 +1108,20 @@ func _refresh_inspector_hint() -> void:
 	var selected := draft.find_object(selected_id)
 	if selected.get("type", "") == TOOL_SOLID:
 		inspector_hint.text = (
-			"GRATE — решётка пропускает только снаряды.\n"
-			+ "ONE WAY — можно запрыгнуть снизу. Снаряды не проходят."
+			"GRATE — пропускает снаряды.\n"
+			+ "ONE WAY — можно запрыгнуть снизу.\n"
+			+ "ICE — на льду герой скользит."
 		)
+		inspector_hint.modulate = Color.WHITE
+		return
+	if selected.get("type", "") == TOOL_PATROL:
+		inspector_hint.text = PatrolEnemy.VARIANT_HINTS[selected.get("variant", "normal")]
 		inspector_hint.modulate = Color.WHITE
 		return
 	if selected.get("type", "") in [TOOL_SHOVE, TOOL_SHOOTER, TOOL_CATAPULT]:
 		_show_behavior_hint(selected)
 		return
-	if selected.get("type", "") == TOOL_LIFT:
+	if LEVEL_OBJECT_CATALOG.is_lift(selected.get("type", "")):
 		var direction: String = LIFT_DIRECTION_LABELS[selected.get("travel_direction", "down")]
 		inspector_hint.text = (
 			"ХОД %s НА %d PX\n" % [direction, LEVEL_OBJECT_CATALOG.lift_offset(selected).length()]
@@ -1231,12 +1246,12 @@ func _duplicate_selected() -> void:
 		rect[0] = clampi(rect[0] + 20, 0, 960 - rect[2])
 		rect[1] = clampi(rect[1] + 20, 0, 540 - rect[3])
 		duplicate["rect"] = rect
-	elif duplicate["type"] != TOOL_LIFT:
+	elif not LEVEL_OBJECT_CATALOG.is_lift(duplicate["type"]):
 		duplicate["position"] = _offset_point(duplicate, Vector2i(20, 20))
 	else:
 		var position: Variant = _find_valid_lift_duplicate_position(duplicate)
 		if position == null:
-			_set_notice("На арене нет свободного места для копии лифта.", true)
+			_set_notice("На арене нет свободного места для копии механизма.", true)
 			return
 		duplicate["position"] = position
 
@@ -2023,9 +2038,10 @@ func _add_point_properties(object: Dictionary) -> void:
 		TOOL_PATROL:
 			_add_numeric_property("SPEED", "speed", object["speed"], true)
 			_add_direction_property(int(object["direction"]))
+			_add_patrol_variant_property(object.get("variant", "normal"))
 		TOOL_SHOVE:
 			_add_direction_property(int(object["direction"]))
-		TOOL_LIFT:
+		TOOL_LIFT, TOOL_PISTON:
 			_add_lift_travel_property(object)
 		TOOL_HINGE:
 			_add_link_properties(object)
@@ -2067,7 +2083,7 @@ func _add_pressure_plate_properties(object: Dictionary) -> void:
 	var has_switch := false
 	for target_id in LEVEL_OBJECT_CATALOG.link_target_ids(object):
 		var target := draft.find_object(target_id)
-		if target.get("type") == TOOL_LIFT:
+		if LEVEL_OBJECT_CATALOG.is_lift(target.get("type", "")):
 			directions[target.get("travel_direction", "down")] = true
 		else:
 			has_switch = true
@@ -2086,6 +2102,8 @@ func _add_lift_travel_property(object: Dictionary) -> void:
 	var row := _make_property_row("TRAVEL")
 	var options := OptionButton.new()
 	for direction: String in LIFT_DIRECTION_LABELS:
+		if direction == "up" and object["type"] != TOOL_PISTON:
+			continue
 		var index := options.item_count
 		options.add_item(LIFT_DIRECTION_LABELS[direction])
 		options.set_item_metadata(index, direction)
@@ -2102,7 +2120,7 @@ func _add_lift_travel_property(object: Dictionary) -> void:
 
 
 func _change_lift_direction(lift: Dictionary, direction: String) -> void:
-	var axis := Vector2.AXIS_Y if direction == "down" else Vector2.AXIS_X
+	var axis := Vector2.AXIS_Y if direction in ["down", "up"] else Vector2.AXIS_X
 	var half := ceilf(LEVEL_OBJECT_CATALOG.object_size(lift)[axis] * 0.5)
 	var maximum := int(LEVEL_DATA_VALIDATOR.PLAYFIELD.size[axis] - half * 2)
 	if maximum < 1:
@@ -2141,6 +2159,26 @@ func _add_numeric_property(
 	)
 	field.focus_exited.connect(func() -> void: _commit_object_property(field, key, target_id))
 	row.add_child(field)
+
+
+func _add_patrol_variant_property(current: String) -> void:
+	var target_id := selected_id
+	var row := _make_property_row("ВАРИАНТ")
+	var options := OptionButton.new()
+	options.add_theme_font_size_override("font_size", 14)
+	for kind: String in LEVEL_OBJECT_CATALOG.PATROL_VARIANTS:
+		var index := options.item_count
+		options.add_item(LEVEL_OBJECT_CATALOG.PATROL_VARIANTS[kind])
+		options.set_item_metadata(index, kind)
+		if kind == current:
+			options.select(index)
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.item_selected.connect(
+		func(index: int) -> void:
+			if not syncing_ui:
+				draft.update_object(target_id, {"variant": options.get_item_metadata(index)})
+	)
+	row.add_child(options)
 
 
 func _add_direction_property(current: int, key := "direction") -> void:
@@ -2217,16 +2255,16 @@ func _add_collision_property(object: Dictionary) -> void:
 	var target_id := selected_id
 	var row := _make_property_row("COLLISION")
 	var options := OptionButton.new()
-	options.add_item("SOLID")
-	options.set_item_metadata(0, {"one_way": false, "shoot_through": false})
-	options.add_item("ONE WAY")
-	options.set_item_metadata(1, {"one_way": true, "shoot_through": false})
-	options.add_item("GRATE")
-	options.set_item_metadata(2, {"one_way": false, "shoot_through": true})
-	if object.get("one_way", false):
-		options.select(1)
-	elif object.get("shoot_through", false):
-		options.select(2)
+	var labels := {
+		TOOL_SOLID: "SOLID", TOOL_ONE_WAY: "ONE WAY", TOOL_GRATE: "GRATE", TOOL_ICE: "ICE"
+	}
+	var defaults := {"shoot_through": false, "ice": false}
+	for tool: String in SOLID_PRESETS:
+		var index := options.item_count
+		options.add_item(labels[tool])
+		options.set_item_metadata(index, defaults.merged(SOLID_PRESETS[tool], true))
+		if _object_tool(object) == tool:
+			options.select(index)
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.item_selected.connect(
 		func(index: int) -> void:
@@ -2317,7 +2355,7 @@ func _set_link_target(source_id: String, previous_id: String, target_id: String)
 	var changes := LEVEL_OBJECT_CATALOG.link_fields(ids)
 	if (
 		source.get("type") == TOOL_PRESSURE_PLATE
-		and draft.find_object(target_id).get("type") == TOOL_LIFT
+		and LEVEL_OBJECT_CATALOG.is_lift(draft.find_object(target_id).get("type", ""))
 	):
 		changes["active_while_pressed"] = true
 	if not draft.update_object(source_id, changes):
@@ -2361,7 +2399,7 @@ func _commit_object_property(field: LineEdit, key: String, target_id: String) ->
 	if key == "travel_distance":
 		var maximum := LevelEditorCanvas.HANDLES.max_travel(object)
 		if value < 1 or value > maximum:
-			_set_notice("Доступный ход лифта от 1 до %d пикселей." % maximum, true)
+			_set_notice("Допустимый ход от 1 до %d пикселей." % maximum, true)
 			_rebuild_inspector()
 			return
 	if ":" in key:

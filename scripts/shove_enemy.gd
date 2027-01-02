@@ -96,11 +96,10 @@ func _physics_process(delta: float) -> void:
 				_process_lunge(delta)
 			State.RECOVERY:
 				_process_recovery(delta)
+
 	var incoming := velocity
-
-	move_and_slide()
-
-	var bounced_off_wall := BouncySurface.bounce(self, incoming)
+	LiquidZone.move_actor(self)
+	var bounced_off_wall := BouncySurface.bounce(self, incoming, receive_impulse)
 	if is_on_wall() and not bounced_off_wall:
 		if state == State.LUNGE:
 			_begin_recovery()
@@ -110,8 +109,8 @@ func _physics_process(delta: float) -> void:
 	_update_shove_animation(delta)
 
 
-func receive_impulse(impulse: Vector2) -> void:
-	super(impulse)
+func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
+	super(impulse, from_shooter)
 	_cancel_attack()
 	state = State.KNOCKBACK
 	_apply_shove_visual()

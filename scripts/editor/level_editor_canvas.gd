@@ -40,6 +40,8 @@ const VERTICAL_PLATFORM_PASSENGER_ALPHA := 0.42
 
 const TOOL_SELECT := "select"
 const TOOL_SOLID_RECT := LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT
+const TOOL_WATER := LEVEL_OBJECT_CATALOG.TYPE_WATER
+const TOOL_LAVA := LEVEL_OBJECT_CATALOG.TYPE_LAVA
 const TOOL_SPIKE_TRAP := LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP
 const TOOL_PLAYER_SPAWN := LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN
 const TOOL_DOUBLE_JUMP_PICKUP := (
@@ -54,16 +56,20 @@ const TOOL_CATAPULT_PLATFORM := (
 const TOOL_VERTICAL_PLATFORM := (
 	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
 )
+const TOOL_PISTON := LEVEL_OBJECT_CATALOG.TYPE_PISTON
 const TOOL_TOGGLE_PLATFORM := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
 const TOOL_TOGGLE_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
 const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
 const DRAW_ORDER := [
+	TOOL_WATER,
+	TOOL_LAVA,
 	TOOL_SOLID_RECT,
 	TOOL_TOGGLE_PLATFORM,
 	TOOL_TOGGLE_WALL,
 	TOOL_PRESSURE_PLATE,
 	TOOL_VERTICAL_PLATFORM,
+	TOOL_PISTON,
 	TOOL_CATAPULT_PLATFORM,
 	TOOL_SPIKE_TRAP,
 	TOOL_DOUBLE_JUMP_PICKUP,
@@ -86,7 +92,10 @@ const HIT_ORDER := [
 	TOOL_TOGGLE_PLATFORM,
 	TOOL_TOGGLE_WALL,
 	TOOL_VERTICAL_PLATFORM,
+	TOOL_PISTON,
 	TOOL_SOLID_RECT,
+	TOOL_LAVA,
+	TOOL_WATER,
 ]
 const COLOR_OUTSIDE := Color(0.035, 0.047, 0.082, 1.0)
 const COLOR_BACKGROUND := Color(0.055, 0.071, 0.125, 1.0)
@@ -498,7 +507,7 @@ static func clamp_point_position(position: Vector2, object: Dictionary) -> Vecto
 	match object["type"]:
 		TOOL_CATAPULT_PLATFORM:
 			return clamp_catapult_position(position, object)
-		TOOL_VERTICAL_PLATFORM:
+		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
 			return clamp_vertical_platform_position(position, object)
 	var radius := LEVEL_OBJECT_CATALOG.point_clearance(object)
 	return _clamp_playfield(position, radius, radius)
@@ -725,7 +734,7 @@ func _draw_point_object(object: Dictionary, view_rect: Rect2, alpha: float, ghos
 	var moving := _drag_kind == TOOL_SELECT and _drag_moved and _drag_object_id == object_id
 	var preview := ghost or (not object_id.is_empty() and object_id == _selected_id and not moving)
 	match object_type:
-		TOOL_VERTICAL_PLATFORM:
+		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
 			_draw_vertical_platform(object, view_rect, alpha, preview)
 		TOOL_CATAPULT_PLATFORM:
 			_draw_catapult(object, view_rect, alpha, preview)
@@ -741,6 +750,11 @@ func _draw_point_object(object: Dictionary, view_rect: Rect2, alpha: float, ghos
 func _draw_rect_object(object: Dictionary, view_rect: Rect2, alpha: float) -> void:
 	var rect: Array = object["rect"]
 	match object["type"]:
+		TOOL_WATER, TOOL_LAVA:
+			var bounds := _logical_rect_to_local(_rect_from_payload(rect), view_rect)
+			LiquidZone.draw_liquid(
+				self, bounds, _canvas_scale(), alpha, object["type"] == TOOL_LAVA
+			)
 		TOOL_SOLID_RECT:
 			_draw_solid(rect, view_rect, alpha, object)
 		TOOL_SPIKE_TRAP:
@@ -769,6 +783,9 @@ func _draw_solid(
 ) -> void:
 	var logical_rect := _rect_from_payload(rect_values)
 	var local_rect := _logical_rect_to_local(logical_rect, view_rect)
+	if object.get("ice", false):
+		LevelSolidRect.draw_ice(self, local_rect, _canvas_scale(), alpha)
+		return
 	if object.get("shoot_through", false):
 		LevelSolidRect.draw_grate(self, local_rect, _canvas_scale(), alpha)
 		return
@@ -840,23 +857,33 @@ func _draw_vertical_platform(
 	var lower := vertical_platform_lower_rect(position, object)
 	if show_preview:
 		_draw_lift_corridor(upper.merge(lower), view_rect, alpha)
-	draw_line(
-		_logical_point_to_local(position, view_rect),
-		_logical_point_to_local(lower.get_center(), view_rect),
-		_with_alpha(COLOR_VERTICAL_TRACK, alpha),
-		minf(VERTICAL_PLATFORM_TRACK_WIDTH, upper.size.x) * _canvas_scale(),
-		true
-	)
+	var piston: bool = object["type"] == TOOL_PISTON
+	_draw_track(upper, lower, view_rect, alpha, piston)
 	_draw_vertical_stop(upper, view_rect, alpha)
 	_draw_vertical_stop(lower, view_rect, alpha)
 	if show_preview:
 		var target := COLOR_VERTICAL_TARGET
 		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
 		_draw_attached_spikes(object, upper, view_rect, alpha)
-	_draw_vertical_platform_body(upper, view_rect, alpha)
+	_draw_vertical_platform_body(upper, view_rect, alpha, piston)
 	if show_preview:
 		_draw_lift_direction_arrow(position, lower.get_center(), view_rect, alpha)
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
+
+
+func _draw_track(upper: Rect2, lower: Rect2, view_rect: Rect2, alpha: float, piston: bool) -> void:
+	var start := _logical_rect_to_local(upper, view_rect)
+	if piston:
+		var offset := lower.get_center() - upper.get_center()
+		VerticalPlatform.draw_piston(self, start, offset, _canvas_scale(), alpha)
+		return
+	draw_line(
+		start.get_center(),
+		_logical_point_to_local(lower.get_center(), view_rect),
+		_with_alpha(COLOR_VERTICAL_TRACK, alpha),
+		minf(VERTICAL_PLATFORM_TRACK_WIDTH, upper.size.x) * _canvas_scale(),
+		true
+	)
 
 
 func _draw_attached_spikes(
@@ -878,7 +905,7 @@ func _draw_attached_spikes(
 		var below := LEVEL_OBJECT_CATALOG.spikes_below(rect, previous)
 		if source != bounds:
 			_draw_spike_trap(values, view_rect, alpha, below)
-		if support["type"] == TOOL_VERTICAL_PLATFORM:
+		if LEVEL_OBJECT_CATALOG.is_lift(support["type"]):
 			var offset := LEVEL_OBJECT_CATALOG.lift_offset(support)
 			values[0] += int(offset.x)
 			values[1] += int(offset.y)
@@ -902,15 +929,18 @@ func _draw_platform_body(
 	draw_rect(local_rect, _with_alpha(outline, alpha), false, 2.0)
 
 
-func _draw_vertical_platform_body(rect: Rect2, view_rect: Rect2, alpha: float) -> void:
-	_draw_platform_body(
-		rect, view_rect, alpha, COLOR_VERTICAL_PLATFORM, COLOR_VERTICAL_EDGE, COLOR_VERTICAL_ACCENT
-	)
+func _draw_vertical_platform_body(
+	rect: Rect2, view_rect: Rect2, alpha: float, piston: bool
+) -> void:
+	var body := VerticalPlatform.PISTON_COLOR if piston else COLOR_VERTICAL_PLATFORM
+	var edge := VerticalPlatform.PISTON_EDGE if piston else COLOR_VERTICAL_EDGE
+	var accent := VerticalPlatform.PISTON_ACCENT if piston else COLOR_VERTICAL_ACCENT
+	_draw_platform_body(rect, view_rect, alpha, body, edge, accent)
 	var radius := VerticalPlatform.port_radius(rect.size) * _canvas_scale()
 	_draw_diamond(
 		_logical_point_to_local(rect.get_center(), view_rect),
 		Vector2.ONE * radius,
-		_with_alpha(COLOR_VERTICAL_ACCENT, alpha)
+		_with_alpha(accent, alpha)
 	)
 
 
@@ -942,11 +972,12 @@ func _draw_vertical_passenger_preview(object: Dictionary, view_rect: Rect2, alph
 		return
 
 	var blockers := _vertical_platform_destination_blockers(position, object["id"], object)
-	var shift := LEVEL_OBJECT_CATALOG.lift_offset(object).x
+	var shift := LEVEL_OBJECT_CATALOG.lift_offset(object)
+	shift.y = minf(shift.y, 0.0)
 	var player := _player_spawn()
 	var player_position: Variant = _player_spawn_position()
 	if player in passengers:
-		player_position.x += shift
+		player_position += shift
 	var target: Variant = _resting_actor_position(
 		TOOL_PLAYER_SPAWN, player_position, blockers, player
 	)
@@ -989,9 +1020,9 @@ func _vertical_platform_passengers(
 
 
 func _vertical_platform_passenger_destination(
-	actor: Dictionary, blockers: Array[Dictionary], shift := 0.0
+	actor: Dictionary, blockers: Array[Dictionary], shift := Vector2.ZERO
 ) -> Vector2:
-	var position := _object_anchor(actor) + Vector2(shift, 0)
+	var position := _object_anchor(actor) + shift
 	return _resting_actor_position(actor["type"], position, blockers, actor)
 
 
@@ -1267,7 +1298,9 @@ func _draw_actor(
 		direction = -1 if aim["direction"].x < 0.0 else 1
 	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
 	var local_rect := _logical_rect_to_local(bounds, view_rect)
-	_draw_actor_body(object_type, local_rect, direction, alpha)
+	_draw_actor_body(object, local_rect, direction, alpha)
+	if object.has("variant"):
+		PatrolEnemy.draw_badge(self, object["variant"], local_rect, direction, alpha)
 	if object_type == TOOL_SHOOTER_ENEMY:
 		_draw_shooter_barrel(aim, view_rect, alpha)
 	elif object_type != TOOL_PLAYER_SPAWN:
@@ -1279,8 +1312,9 @@ func _draw_actor(
 		)
 
 
-func _draw_actor_body(object_type: String, local_rect: Rect2, direction: int, alpha: float) -> void:
-	var body_color := COLOR_PATROL
+func _draw_actor_body(object: Dictionary, local_rect: Rect2, direction: int, alpha: float) -> void:
+	var object_type: String = object["type"]
+	var body_color: Color = PatrolEnemy.VARIANT_COLORS.get(object.get("variant"), COLOR_PATROL)
 	var face_color := COLOR_PATROL_FACE
 	match object_type:
 		TOOL_PLAYER_SPAWN:
@@ -1561,11 +1595,12 @@ func _handles(object: Dictionary) -> Array[Dictionary]:
 	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
 	if object["type"] in [TOOL_SHOVE_ENEMY, TOOL_SHOOTER_ENEMY]:
 		return _enemy_handles(object, bounds.get_center())
-	if object.has("rect") or object["type"] in [TOOL_VERTICAL_PLATFORM, TOOL_CATAPULT_PLATFORM]:
+	var lift := LEVEL_OBJECT_CATALOG.is_lift(object["type"])
+	if object.has("rect") or lift or object["type"] == TOOL_CATAPULT_PLATFORM:
 		for side: Vector2 in HANDLES.SIDES:
 			var point := bounds.get_center() + side * bounds.size * 0.5
 			handles.append({"point": point, "side": side})
-	if object["type"] == TOOL_VERTICAL_PLATFORM:
+	if lift:
 		var stop := bounds.get_center() + LEVEL_OBJECT_CATALOG.lift_offset(object)
 		handles.append({"point": stop})
 	elif object["type"] == TOOL_CATAPULT_PLATFORM:
@@ -1694,7 +1729,7 @@ func _draw_drag_preview(view_rect: Rect2) -> void:
 		object.merge(_drag_preview_payload, true)
 	_draw_object(object, view_rect, COLOR_GHOST.a, true)
 	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
-	if _drag_kind == TOOL_SELECT and object["type"] != TOOL_VERTICAL_PLATFORM:
+	if _drag_kind == TOOL_SELECT and not LEVEL_OBJECT_CATALOG.is_lift(object["type"]):
 		if LEVEL_OBJECT_CATALOG.is_in_category(
 			object["type"], LEVEL_OBJECT_CATALOG.Category.SUPPORT
 		):
@@ -1745,7 +1780,7 @@ func _hit_test(logical_position: Vector2) -> Dictionary:
 			var bounds := _bounds_for_object(object)
 			if not bounds.has_area() or not bounds.grow(4.0).has_point(logical_position):
 				continue
-			if object_type == TOOL_VERTICAL_PLATFORM:
+			if LEVEL_OBJECT_CATALOG.is_lift(object_type):
 				var deck := LEVEL_OBJECT_CATALOG.object_rect(object)
 				if not deck.grow(4.0).has_point(logical_position):
 					if corridor.is_empty():
@@ -1856,7 +1891,7 @@ func _bounds_for_object(object: Dictionary) -> Rect2:
 			var radius := Vector2.ONE * RotatingPlatform.pivot_radius(bounds.size)
 			var pivot := _point_from_payload(object["position"])
 			return bounds.merge(Rect2(pivot - radius, radius * 2.0))
-		TOOL_VERTICAL_PLATFORM:
+		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
 			return LEVEL_OBJECT_CATALOG.lift_corridor(bounds, object)
 	return bounds
 

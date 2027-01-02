@@ -218,7 +218,7 @@ func _test_detection() -> void:
 func _test_spike_edges() -> void:
 	for kind: String in CATALOG.category_types(CATALOG.Category.SUPPORT):
 		var support := {"id": "support", "type": kind, "rect": [300, 200, 80, 20]}
-		if kind == "vertical_platform" or kind == "catapult_platform":
+		if CATALOG.is_in_category(kind, CATALOG.Category.POINT):
 			support = {"id": "support", "type": kind, "position": [340, 210]}
 		_select(support)
 		var deck := CATALOG.object_rect(support)

@@ -122,20 +122,20 @@ func _physics_process(delta: float) -> void:
 				_process_aim(delta)
 			State.COOLDOWN:
 				_process_cooldown(delta)
+
 	var incoming := velocity
-
-	move_and_slide()
+	LiquidZone.move_actor(self)
+	BouncySurface.bounce(self, incoming, receive_impulse)
 	_update_shooter_animation(delta)
-	BouncySurface.bounce(self, incoming)
 
 
-func receive_impulse(impulse: Vector2) -> void:
+func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
 	knockback_visual_direction = (
 		signf(impulse.x)
 		if not is_zero_approx(impulse.x)
 		else facing_direction
 	)
-	super(impulse)
+	super(impulse, from_shooter)
 	_cancel_aim()
 	_track_player()
 	state = State.KNOCKBACK

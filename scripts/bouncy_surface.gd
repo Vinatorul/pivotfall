@@ -23,7 +23,7 @@ static func attach(support: Node2D, rect: Rect2) -> void:
 		support.toggled.connect(spring.set_visible)
 
 
-static func bounce(actor: CharacterBody2D, incoming: Vector2) -> bool:
+static func bounce(actor: CharacterBody2D, incoming: Vector2, on_wall_bounce: Callable) -> bool:
 	if not actor.get_tree().has_group(GROUP):
 		return false
 	var contacts := actor.get_slide_collision_count()
@@ -36,7 +36,7 @@ static func bounce(actor: CharacterBody2D, incoming: Vector2) -> bool:
 		if _bounce_from_contact(actor, incoming, actor.get_slide_collision(index)):
 			bounced_off_wall = true
 	if bounced_off_wall:
-		actor.call("receive_impulse", actor.velocity)
+		on_wall_bounce.call(actor.velocity)
 	return bounced_off_wall
 
 
