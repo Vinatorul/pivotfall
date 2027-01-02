@@ -101,10 +101,12 @@ func _physics_process(delta: float) -> void:
 			_turn_around()
 			_start_patrol_turn_visual()
 		velocity.x = patrol_direction * patrol_speed
+	var incoming := velocity
 
 	move_and_slide()
 
-	if is_on_wall():
+	var bounced_off_wall := BouncySurface.bounce(self, incoming)
+	if is_on_wall() and not bounced_off_wall:
 		_turn_around()
 		if not was_processing_knockback:
 			_start_patrol_turn_visual()

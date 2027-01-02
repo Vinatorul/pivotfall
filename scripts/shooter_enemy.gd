@@ -114,7 +114,6 @@ func _physics_process(delta: float) -> void:
 			_begin_cooldown()
 
 		velocity.x = move_toward(velocity.x, 0.0, knockback_drag * delta)
-
 		match state:
 			State.READY:
 				if _can_begin_aim():
@@ -123,9 +122,11 @@ func _physics_process(delta: float) -> void:
 				_process_aim(delta)
 			State.COOLDOWN:
 				_process_cooldown(delta)
+	var incoming := velocity
 
 	move_and_slide()
 	_update_shooter_animation(delta)
+	BouncySurface.bounce(self, incoming)
 
 
 func receive_impulse(impulse: Vector2) -> void:

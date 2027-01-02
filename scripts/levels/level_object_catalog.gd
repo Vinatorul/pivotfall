@@ -14,6 +14,11 @@ const TYPE_TOGGLE_PLATFORM: String = "toggle_platform"
 const TYPE_TOGGLE_WALL: String = "toggle_wall"
 const TYPE_PRESSURE_PLATE: String = "pressure_plate"
 const TYPE_HINGE: String = "hinge"
+const BOUNCY_BORDERS := {
+	"bouncy_ceiling": "Ceiling",
+	"bouncy_left_wall": "LeftWall",
+	"bouncy_right_wall": "RightWall",
+}
 
 enum Category {
 	RECT,

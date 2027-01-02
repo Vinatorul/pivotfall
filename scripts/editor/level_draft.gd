@@ -53,6 +53,17 @@ func set_root_value(key: String, value: Variant) -> bool:
 	return _apply(next)
 
 
+func set_bouncy_border(enabled: bool, key: String) -> bool:
+	if key not in LevelObjectCatalog.BOUNCY_BORDERS:
+		return false
+	var next := _data.duplicate(true)
+	if enabled:
+		next["canvas"][key] = true
+	else:
+		next["canvas"].erase(key)
+	return _apply(next)
+
+
 func add_object(definition: Dictionary) -> bool:
 	if definition.is_empty():
 		return false
@@ -90,6 +101,8 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 	if values.has("launch_impulse") and not values.has("landing_y"):
 		object.erase("landing_y")
 	if LevelObjectCatalog.is_in_category(object["type"], LevelObjectCatalog.Category.SUPPORT):
+		if object.get("bouncy") == false:
+			object.erase("bouncy")
 		_move_spikes(next["objects"], _data["objects"][index], object)
 	next["objects"][index] = object
 	return _apply(next)
