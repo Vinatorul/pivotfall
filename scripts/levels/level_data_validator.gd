@@ -22,6 +22,9 @@ const DEFAULT_OBJECTIVE := ""
 const DEFAULT_CLEAR_MESSAGE := "АРЕНА ПРОЙДЕНА  /  ПЕРЕЗАПУСК..."
 const DEFAULT_PATROL_DIRECTION := -1
 const DEFAULT_PATROL_SPEED := 85.0
+const LEGACY_PISTON := "piston"
+const LEGACY_PISTON_SPEED := 540.0
+const LEGACY_PISTON_MIN_TIME := 0.3
 
 const MAX_LEVEL_ID_LENGTH := 64
 const MAX_OBJECT_ID_LENGTH := 64
@@ -317,7 +320,6 @@ static func _validate_object(
 	if typeof(raw) != TYPE_DICTIONARY:
 		errors.append("%s must be a dictionary." % path)
 		return {"ok": false, "data": {}}
-
 	var object: Dictionary = raw
 	var before := errors.size()
 	var object_id := _read_object_id(object, path, index, known_ids, errors)
@@ -327,6 +329,8 @@ static func _validate_object(
 		errors.append("%s.type must be a string." % path)
 		return {"ok": false, "data": {}}
 	var object_type: String = object["type"]
+	if object_type == LEGACY_PISTON:
+		object_type = OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
 	var data := {"id": object_id, "type": object_type}
 	if object.has("bouncy") and _read_boolean(object["bouncy"], path + ".bouncy", errors):
 		data["bouncy"] = true
@@ -410,7 +414,7 @@ static func _read_point(
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_PATROL_ENEMY, OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
 			_read_patrol_settings(object, data, keys, path, errors)
-		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM, OBJECT_CATALOG.TYPE_PISTON:
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			keys.append_array(["travel_direction", "travel_distance"])
 			_read_lift_travel(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
@@ -425,11 +429,7 @@ static func _read_point(
 		_ when data["type"] in OBJECT_CATALOG.PICKUP_TYPES:
 			keys.append("duration_seconds")
 			_read_pickup_duration(object, data, path, errors)
-	var fields := OBJECT_CATALOG.behavior(data).keys()
-	if not fields.is_empty():
-		keys.append_array(fields)
-		keys.append("behavior_preset")
-		_read_behavior(object, data, fields, path, errors)
+	_read_behavior(object, data, keys, path, errors)
 	_reject_unknown_keys(object, keys, path, errors)
 	_read_point_geometry(object, data, path, canvas_size, errors)
 
@@ -467,10 +467,8 @@ static func _read_lift_travel(
 	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
 ) -> void:
 	var direction: Variant = object.get("travel_direction", "down")
-	var piston: bool = data["type"] == OBJECT_CATALOG.TYPE_PISTON
-	if direction not in OBJECT_CATALOG.LIFT_DIRECTIONS or (direction == "up" and not piston):
-		var choices := "up, down, left or right" if piston else "down, left or right"
-		errors.append("%s.travel_direction must be %s." % [path, choices])
+	if direction not in OBJECT_CATALOG.LIFT_DIRECTIONS:
+		errors.append("%s.travel_direction must be up, down, left or right." % path)
 	elif direction != "down":
 		data["travel_direction"] = direction
 	if object.has("travel_distance"):
@@ -479,6 +477,9 @@ static func _read_lift_travel(
 		)
 		if distance != null and distance != OBJECT_CATALOG.LIFT_TRAVEL:
 			data["travel_distance"] = distance
+	if object["type"] == LEGACY_PISTON:
+		var travel := OBJECT_CATALOG.lift_offset(data).length()
+		data["travel_time"] = maxf(LEGACY_PISTON_MIN_TIME, travel / LEGACY_PISTON_SPEED)
 
 
 static func _read_point_geometry(
@@ -512,7 +513,7 @@ static func _validate_point_playfield(data: Dictionary, errors: Array[String]) -
 				errors.append(
 					"Object '%s' bounds must fit inside the runtime playfield." % data["id"]
 				)
-		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM, OBJECT_CATALOG.TYPE_PISTON:
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
 			if not PLAYFIELD.encloses(_lift_clearance(data, 0.0)):
 				errors.append(
 					"Object '%s' travel must fit inside the runtime playfield." % data["id"]
@@ -531,8 +532,14 @@ static func _read_direction(raw: Variant, path: String, errors: Array[String]) -
 
 
 static func _read_behavior(
-	object: Dictionary, data: Dictionary, fields: Array, path: String, errors: Array[String]
+	object: Dictionary, data: Dictionary, keys: Array, path: String, errors: Array[String]
 ) -> void:
+	var fields := OBJECT_CATALOG.behavior(object).keys()
+	if fields.is_empty():
+		return
+	keys.append_array(fields)
+	if not OBJECT_CATALOG.is_lift(data["type"]):
+		keys.append("behavior_preset")
 	if object.has("behavior_preset"):
 		match object["behavior_preset"]:
 			"exam":
@@ -783,12 +790,11 @@ static func _collect_vertical_platform_warnings(
 		var lift: Dictionary = objects[lift_index]
 		if not OBJECT_CATALOG.is_lift(lift["type"]):
 			continue
-		var label := "Piston" if lift["type"] == OBJECT_CATALOG.TYPE_PISTON else "Lift"
 		var deck := OBJECT_CATALOG.object_rect(lift)
 		var clearance := _lift_clearance(lift, headroom)
 		if clearance.position.y < PLAYFIELD_TOP:
-			var warning := "%s '%s' has insufficient passenger clearance below the ceiling."
-			warnings.append(warning % [label, lift["id"]])
+			var warning := "Lift '%s' has insufficient passenger clearance below the ceiling."
+			warnings.append(warning % lift["id"])
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
 			if OBJECT_CATALOG.is_lift(other["type"]) and other_index <= lift_index:
@@ -801,7 +807,7 @@ static func _collect_vertical_platform_warnings(
 			var spikes: bool = other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP
 			if spikes and OBJECT_CATALOG.spikes_on_surface(other_rect, deck):
 				continue
-			var message := label + " '%s' clearance corridor overlaps %s '%s'."
+			var message := "Lift '%s' clearance corridor overlaps %s '%s'."
 			message += " Passengers may hit the spikes." if spikes else " Passengers may get stuck."
 			warnings.append(message % [lift["id"], other["type"], other["id"]])
 
@@ -836,7 +842,7 @@ static func _validate_links(
 	for object: Dictionary in objects:
 		objects_by_id[object["id"]] = object
 
-	var claims := {}
+	var plate_by_target := {}
 	for object: Dictionary in objects:
 		if not _is_link_controller(object):
 			continue
@@ -844,11 +850,13 @@ static func _validate_links(
 			_validate_controller_target(
 				object, target_id, objects_by_id, declared_object_ids, errors
 			)
-			if not claims.has(target_id):
-				claims[target_id] = [] as Array[Dictionary]
-			claims[target_id].append(object)
-	for target_id: String in claims:
-		_validate_target_claims(target_id, claims[target_id], errors)
+			if object["type"] != OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
+				continue
+			if plate_by_target.has(target_id):
+				var message := "Pressure plates '%s' and '%s' both target '%s'."
+				errors.append(message % [plate_by_target[target_id], object["id"], target_id])
+			else:
+				plate_by_target[target_id] = object["id"]
 
 
 static func _is_link_controller(object: Dictionary) -> bool:
@@ -924,12 +932,8 @@ static func _validate_pressure_target_state(
 ) -> void:
 	if OBJECT_CATALOG.is_lift(target["type"]):
 		if not plate["active_while_pressed"]:
-			var label := "piston" if target["type"] == OBJECT_CATALOG.TYPE_PISTON else "lift"
 			errors.append(
-				(
-					"Pressure plate '%s' active_while_pressed must be true for a %s."
-					% [plate["id"], label]
-				)
+				"Pressure plate '%s' active_while_pressed must be true for a lift." % plate["id"]
 			)
 		return
 	var expected := not bool(plate["active_while_pressed"])
@@ -942,30 +946,6 @@ static func _validate_pressure_target_state(
 		)
 		% [plate["id"], target["id"], expected]
 	)
-
-
-static func _validate_target_claims(
-	target_id: String,
-	claims: Array[Dictionary],
-	errors: Array[String]
-) -> void:
-	var plates: Array[String] = []
-	var hinges: Array[String] = []
-	for claim: Dictionary in claims:
-		if claim["type"] == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-			plates.append(claim["id"])
-		else:
-			hinges.append(claim["id"])
-	if plates.size() > 1:
-		errors.append(
-			"Pressure plates '%s' and '%s' both target '%s'."
-			% [plates[0], plates[1], target_id]
-		)
-	if not plates.is_empty() and not hinges.is_empty():
-		errors.append(
-			"Target '%s' has mixed hinge '%s' and pressure plate '%s' control."
-			% [target_id, hinges[0], plates[0]]
-		)
 
 
 static func _initial_obstacles(objects: Array[Dictionary]) -> Array[Dictionary]:
@@ -1084,7 +1064,7 @@ static func _collect_warnings(
 			OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.HINGE_TARGET)
 			and not targeted_platforms.has(object["id"])
 		):
-			var label := "Piston" if object["type"] == OBJECT_CATALOG.TYPE_PISTON else "Lift"
+			var label := "Lift"
 			if object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM:
 				label = "Toggle platform"
 			elif object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_WALL:

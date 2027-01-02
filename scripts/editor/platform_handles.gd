@@ -60,7 +60,7 @@ static func _limits(object: Dictionary) -> Rect2:
 	match object["type"]:
 		CATALOG.TYPE_SOLID_RECT:
 			return Rect2(0, 0, LevelDataValidator.CANVAS_WIDTH, LevelDataValidator.CANVAS_HEIGHT)
-		CATALOG.TYPE_VERTICAL_PLATFORM, CATALOG.TYPE_PISTON:
+		CATALOG.TYPE_VERTICAL_PLATFORM:
 			var reversed := Rect2(PLAYFIELD.position - CATALOG.lift_offset(object), PLAYFIELD.size)
 			return PLAYFIELD.intersection(reversed)
 		CATALOG.TYPE_CATAPULT_PLATFORM:

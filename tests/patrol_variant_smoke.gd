@@ -94,16 +94,16 @@ func _test_sniper_only() -> void:
 
 
 func _test_player_projectile() -> void:
-	var arena := _arena("sniper_only", [], [360, 478])
+	var blaster := {"id": "blaster", "type": "shooting_pickup", "position": [150, 476]}
+	var arena := _arena("sniper_only", [blaster], [360, 478])
 	var target := arena.get_level_object("patrol_1") as PatrolEnemy
 	var player := arena.get_level_object("player_start") as Player
-	var shot := preload("res://scenes/shooter_projectile.tscn").instantiate() as ShooterProjectile
-	var hits: Array = []
-	arena.add_child(shot)
-	shot.impacted.connect(func(body: Node) -> void: hits.append(body))
-	shot.launch(Vector2(280, 478), Vector2.RIGHT, player)
-	await _frames(12)
-	_expect(hits == [target] and target.position.x == 360, "Player shot moved the target.")
+	await _frames(20)
+	player.attack_requested = true
+	await _frames(22)
+	_expect(target.velocity.x > 0 and target.knockback_time_remaining > 0, "Blaster did not push.")
+	await _frames(40)
+	_expect(arena.pending_outcome == Arena.Outcome.CLEAR, "Blaster did not knock target into pit.")
 	arena.queue_free()
 	await process_frame
 

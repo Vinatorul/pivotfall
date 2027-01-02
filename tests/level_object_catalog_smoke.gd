@@ -56,7 +56,8 @@ func _run() -> void:
 	_test_validation_messages(fixture)
 	_test_invalid_dimensions()
 	_test_surface_schema()
-	_test_piston_schema()
+	_test_lift_schema()
+	_test_legacy_piston()
 	_test_legacy_levels()
 	_finish()
 
@@ -135,10 +136,9 @@ func _test_pressure_contract() -> void:
 				CATALOG.TYPE_TOGGLE_PLATFORM,
 				CATALOG.TYPE_TOGGLE_WALL,
 				CATALOG.TYPE_VERTICAL_PLATFORM,
-				CATALOG.TYPE_PISTON,
 			]
 		),
-		"Pressure targets must be toggle platforms, walls, lifts or pistons."
+		"Pressure targets must be toggle platforms, walls or lifts."
 	)
 	for category: LevelObjectCatalog.Category in [
 		CATALOG.Category.SUPPORT,
@@ -239,6 +239,8 @@ func _test_size_inspector(editor: LevelEditor, data: Dictionary) -> void:
 	for object: Dictionary in data["objects"]:
 		editor._select_object(object.id)
 		await process_frame
+		if CATALOG.is_lift(object.type):
+			await _edit(editor, "В ПУТИ, С", "0.45")
 		await _edit(editor, "WIDTH", "31")
 		await _edit(editor, "HEIGHT", "17")
 		var changed := editor.draft.find_object(object.id)
@@ -299,6 +301,8 @@ func _test_resized_mechanisms(arena: LevelRuntimeArena) -> void:
 	var plate := arena.get_level_object("plate") as PressurePlate
 	var targets := [arena.get_level_object("gate"), arena.get_level_object("lift")]
 	_expect(plate.targets == targets, "Resizing lost plate targets.")
+	var lift := arena.get_level_object("lift") as VerticalPlatform
+	_expect(is_equal_approx(lift.travel_time, 0.45), "Playtest lost the edited travel time.")
 	var floor := arena.get_level_object("floor") as LevelSolidRect
 	_expect(
 		floor.collision_layer == LevelSolidRect.GRATE_LAYER, "Resizing changed grate collision."
@@ -350,23 +354,50 @@ func _test_surface_schema() -> void:
 		_expect(not LevelDataCodec.encode(data).ok, "Liquid escaped the playfield: " + kind)
 
 
-func _test_piston_schema() -> void:
+func _test_lift_schema() -> void:
 	var data := _fixture()
-	var piston := _object_by_id(data, "piston")
-	piston["travel_direction"] = "up"
-	piston["travel_distance"] = 58
-	_expect(LevelDataCodec.encode(data).ok, "Piston could not reach the ceiling.")
-	piston["travel_distance"] = 59
-	_expect(not LevelDataCodec.encode(data).ok, "Piston escaped the playfield.")
-	piston["travel_distance"] = 58
-	piston["type"] = CATALOG.TYPE_VERTICAL_PLATFORM
-	_expect(not LevelDataCodec.encode(data).ok, "Ordinary lift accepted upward travel.")
-	piston["type"] = CATALOG.TYPE_PISTON
+	var lift := _object_by_id(data, "lift")
+	lift["travel_direction"] = "up"
+	lift["travel_distance"] = 58
+	_expect(LevelDataCodec.encode(data).ok, "Lift could not reach the ceiling.")
+	lift["travel_distance"] = 59
+	_expect(not LevelDataCodec.encode(data).ok, "Lift escaped the playfield.")
+	lift["travel_distance"] = 58
 	var plate := _object_by_id(data, "plate")
-	plate["target_id"] = "piston"
-	_expect(not LevelDataCodec.encode(data).ok, "Inverted pressure plate controlled a piston.")
+	plate["target_id"] = "lift"
+	_expect(not LevelDataCodec.encode(data).ok, "Inverted pressure plate controlled a lift.")
 	plate["active_while_pressed"] = true
-	_expect(LevelDataCodec.encode(data).ok, "Plate could not control a piston.")
+	_expect(LevelDataCodec.encode(data).ok, "Plate could not control a lift.")
+	for invalid: Variant in [0, -1, 60.1, "fast", null]:
+		lift["travel_time"] = invalid
+		_expect(not LevelDataCodec.encode(data).ok, "Accepted travel time %s." % [invalid])
+
+
+func _test_legacy_piston() -> void:
+	_expect(not CATALOG.is_supported_type("piston"), "Piston is still in the catalog.")
+	var data := _fixture()
+	var piston := _object_by_id(data, "lift")
+	piston["type"] = "piston"
+	piston["position"] = [860, 360]
+	piston["travel_direction"] = "up"
+	piston["travel_distance"] = 270
+	piston["bouncy"] = true
+	_object_by_id(data, "hinge")["target_id"] = "lift"
+	var decoded := LevelDataCodec.decode_text(JSON.stringify(data))
+	_expect(decoded.ok, "Could not import a legacy piston: %s" % [decoded.errors])
+	if not decoded.ok:
+		return
+	var lift := _object_by_id(decoded.data, "lift")
+	var expected := piston.merged(
+		{"type": CATALOG.TYPE_VERTICAL_PLATFORM, "travel_time": 0.5}, true
+	)
+	_expect(lift == expected, "Legacy piston lost its settings: %s" % lift)
+	_expect(_object_by_id(decoded.data, "hinge").target_id == "lift", "Legacy link lost.")
+	var encoded := LevelDataCodec.encode(decoded.data)
+	_expect(encoded.ok and "piston" not in encoded.text, "Legacy type survived export.")
+	_expect(
+		LevelDataCodec.decode_text(encoded.text).data == decoded.data, "Lift changed on reload."
+	)
 
 
 func _test_legacy_levels() -> void:
@@ -477,7 +508,6 @@ func _fixture_objects() -> Array[Dictionary]:
 		{"id": "shove", "type": CATALOG.TYPE_SHOVE_ENEMY, "position": [300, 450]},
 		{"id": "shooter", "type": CATALOG.TYPE_SHOOTER_ENEMY, "position": [780, 450]},
 		{"id": "catapult", "type": CATALOG.TYPE_CATAPULT_PLATFORM, "position": [40, 300]},
-		{"id": "piston", "type": CATALOG.TYPE_PISTON, "position": [640, 100]},
 		{"id": "lift", "type": CATALOG.TYPE_VERTICAL_PLATFORM, "position": [860, 100]},
 		{"id": "double_jump", "type": CATALOG.TYPE_DOUBLE_JUMP_PICKUP, "position": [360, 200]},
 		{"id": "armor", "type": CATALOG.TYPE_ARMOR_PICKUP, "position": [420, 200]},

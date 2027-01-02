@@ -7,6 +7,8 @@ const BASE_HEIGHT := 4.0
 const SPIKE_COLOR := Color(0.961, 0.306, 0.267, 1.0)
 const BASE_COLOR := Color(0.635, 0.18, 0.239, 1.0)
 
+var catapult_above: RotatingPlatform
+
 @onready var spikes_visual: Polygon2D = $Spikes
 @onready var base_visual: Polygon2D = $Base
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D

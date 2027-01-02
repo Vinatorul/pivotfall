@@ -10,7 +10,6 @@ const TYPE_PATROL_ENEMY: String = "patrol_enemy"
 const TYPE_SHOVE_ENEMY: String = "shove_enemy"
 const TYPE_SHOOTER_ENEMY: String = "shooter_enemy"
 const TYPE_CATAPULT_PLATFORM: String = "catapult_platform"
-const TYPE_PISTON: String = "piston"
 const TYPE_VERTICAL_PLATFORM: String = "vertical_platform"
 const TYPE_DOUBLE_JUMP_PICKUP: String = "double_jump_pickup"
 const TYPE_ARMOR_PICKUP: String = "armor_pickup"
@@ -53,7 +52,6 @@ const _SUPPORTED_TYPES: Array[String] = [
 	TYPE_SHOVE_ENEMY,
 	TYPE_SHOOTER_ENEMY,
 	TYPE_CATAPULT_PLATFORM,
-	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 	TYPE_DOUBLE_JUMP_PICKUP,
 	TYPE_ARMOR_PICKUP,
@@ -83,7 +81,6 @@ const _POINT_TYPES: Array[String] = [
 	TYPE_SHOVE_ENEMY,
 	TYPE_SHOOTER_ENEMY,
 	TYPE_CATAPULT_PLATFORM,
-	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 	TYPE_HINGE,
 ]
@@ -97,20 +94,17 @@ const _SUPPORT_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
 	TYPE_CATAPULT_PLATFORM,
-	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _HINGE_TARGET_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
 	TYPE_CATAPULT_PLATFORM,
-	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _PRESSURE_TARGET_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
-	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
@@ -126,7 +120,6 @@ const LIFT_DIRECTIONS := {
 const CATAPULT_CLEARANCE := 52.0
 const _POINT_SIZES := {
 	TYPE_CATAPULT_PLATFORM: Vector2(180, 20),
-	TYPE_PISTON: Vector2(80, 20),
 	TYPE_VERTICAL_PLATFORM: Vector2(80, 20),
 	TYPE_HINGE: Vector2(36, 36),
 }
@@ -138,6 +131,7 @@ const PATROL_VARIANTS := {
 	"lava_proof": "Огнеупорный",
 }
 const _BEHAVIOR_DEFAULTS := {
+	TYPE_VERTICAL_PLATFORM: {"travel_time": 1.0},
 	TYPE_SHOVE_ENEMY:
 	{
 		"patrol_speed": 55.0,
@@ -210,7 +204,7 @@ static func object_rect(object: Dictionary) -> Rect2:
 
 
 static func is_lift(type_id: String) -> bool:
-	return type_id == TYPE_VERTICAL_PLATFORM or type_id == TYPE_PISTON
+	return type_id == TYPE_VERTICAL_PLATFORM
 
 
 static func lift_offset(object: Dictionary) -> Vector2:

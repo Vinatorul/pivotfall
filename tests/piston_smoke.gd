@@ -71,9 +71,10 @@ func _check_extension(arena: LevelRuntimeArena) -> void:
 	var teeth := arena.get_level_object("teeth") as SpikeTrap
 	hinge.receive_impulse(Vector2.ZERO)
 	_expect(
-		ram.is_piston and ram.target_preview.visible and not ram.is_moving,
+		ram.target_preview.visible and not ram.is_moving,
 		"Hitting the hinge should show a warning before the piston moves."
 	)
+	_expect(is_equal_approx(ram.travel_time, 0.3), "Legacy piston lost its travel time.")
 	for frame in 80:
 		await physics_frame
 	_expect(
