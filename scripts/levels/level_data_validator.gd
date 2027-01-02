@@ -834,7 +834,7 @@ static func _validate_links(
 	for object: Dictionary in objects:
 		objects_by_id[object["id"]] = object
 
-	var claims := {}
+	var plate_by_target := {}
 	for object: Dictionary in objects:
 		if not _is_link_controller(object):
 			continue
@@ -842,11 +842,13 @@ static func _validate_links(
 			_validate_controller_target(
 				object, target_id, objects_by_id, declared_object_ids, errors
 			)
-			if not claims.has(target_id):
-				claims[target_id] = [] as Array[Dictionary]
-			claims[target_id].append(object)
-	for target_id: String in claims:
-		_validate_target_claims(target_id, claims[target_id], errors)
+			if object["type"] != OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
+				continue
+			if plate_by_target.has(target_id):
+				var message := "Pressure plates '%s' and '%s' both target '%s'."
+				errors.append(message % [plate_by_target[target_id], object["id"], target_id])
+			else:
+				plate_by_target[target_id] = object["id"]
 
 
 static func _is_link_controller(object: Dictionary) -> bool:
@@ -940,30 +942,6 @@ static func _validate_pressure_target_state(
 		)
 		% [plate["id"], target["id"], expected]
 	)
-
-
-static func _validate_target_claims(
-	target_id: String,
-	claims: Array[Dictionary],
-	errors: Array[String]
-) -> void:
-	var plates: Array[String] = []
-	var hinges: Array[String] = []
-	for claim: Dictionary in claims:
-		if claim["type"] == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
-			plates.append(claim["id"])
-		else:
-			hinges.append(claim["id"])
-	if plates.size() > 1:
-		errors.append(
-			"Pressure plates '%s' and '%s' both target '%s'."
-			% [plates[0], plates[1], target_id]
-		)
-	if not plates.is_empty() and not hinges.is_empty():
-		errors.append(
-			"Target '%s' has mixed hinge '%s' and pressure plate '%s' control."
-			% [target_id, hinges[0], plates[0]]
-		)
 
 
 static func _initial_obstacles(objects: Array[Dictionary]) -> Array[Dictionary]:

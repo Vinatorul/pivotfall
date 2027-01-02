@@ -3,6 +3,7 @@ extends Area2D
 
 signal pressed_changed(is_pressed: bool)
 
+const HELD_TARGETS := &"held_by_pressure_plate"
 const DEFAULT_SIZE := Vector2(80.0, 20.0)
 const BASE_COLOR := Color(0.098, 0.145, 0.227, 1.0)
 const RELEASED_COLOR := Color(0.314, 0.745, 0.698, 1.0)
@@ -114,6 +115,10 @@ func _set_pressed(pressed: bool) -> void:
 func _request_target_state(node: Node) -> void:
 	if not node.is_inside_tree():
 		return
+	if is_pressed:
+		node.add_to_group(HELD_TARGETS)
+	elif node.is_in_group(HELD_TARGETS):
+		node.remove_from_group(HELD_TARGETS)
 	var desired := active_while_pressed if is_pressed else not active_while_pressed
 	node.call("request_active", desired)
 

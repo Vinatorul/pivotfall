@@ -122,18 +122,13 @@ func _test_schema_links() -> void:
 	plate["target_id"] = "lift"
 	plate["active_while_pressed"] = false
 	_expect_invalid(inverted, "active_while_pressed must be true", "inverted lift")
-	_test_controller_conflicts()
-
-
-func _test_controller_conflicts() -> void:
-	var duplicate := _fixture()
-	duplicate["objects"].append(_plate("plate_2", [440, 476, 80, 20]))
-	_expect_invalid(duplicate, "both target 'bridge'", "duplicate pressure target")
 	var mixed := _fixture()
 	mixed["objects"].append(
 		{"id": "hinge", "type": "hinge", "position": [300, 300], "target_id": "bridge"}
 	)
-	_expect_invalid(mixed, "mixed hinge", "mixed hinge and pressure control")
+	_expect(VALIDATOR.validate_and_normalize(mixed).ok, "Hinge and plate cannot share a bridge.")
+	mixed["objects"].append(_plate("plate_2", [440, 476, 80, 20]))
+	_expect_invalid(mixed, "both target 'bridge'", "duplicate pressure target")
 
 
 func _test_schema_placements() -> void:
@@ -201,9 +196,59 @@ func _test_editor_embedded_playtest() -> void:
 	if is_instance_valid(runtime):
 		editor.call("_stop_playtest")
 		await process_frame
+	for kind in CATALOG.category_types(CATALOG.Category.PRESSURE_TARGET):
+		if CATALOG.is_lift(kind):
+			editor.draft.replace(level["data"])
+			await _test_shared_lift(editor, kind)
 	current_scene = null
 	editor.queue_free()
 	await editor.tree_exited
+
+
+func _test_shared_lift(editor: LevelEditor, kind: String) -> void:
+	editor._place_object(kind, [800, 200])
+	var target_id := editor.selected_id
+	editor._place_object("hinge", [300, 300])
+	editor._on_link_target_requested(target_id)
+	editor._begin_pressure_linking("plate")
+	editor._on_link_target_requested(target_id)
+	_expect(editor.validation_result.ok, "Editor rejected shared %s." % kind)
+	editor._start_playtest()
+	await process_frame
+	await physics_frame
+	var arena := editor.playtest_runtime
+	if is_instance_valid(arena) and arena.level_loaded:
+		await _check_shared_lift(arena, target_id)
+	else:
+		var errors: Array = arena.load_errors if arena else editor.validation_result.errors
+		failures.append("Could not play the shared %s level: %s" % [kind, errors])
+	editor._stop_playtest()
+	await process_frame
+
+
+func _check_shared_lift(arena: LevelRuntimeArena, target_id: String) -> void:
+	var lift := arena.get_level_object(target_id) as VerticalPlatform
+	var plate := arena.get_level_object("plate") as PressurePlate
+	var hinge := arena.get_level_object("hinge") as Hinge
+	var player := arena.get_level_object("player") as Player
+	var travel := lift.warning_time + lift.travel_time + 0.15
+	player.position = Vector2(360, 476)
+	await create_timer(travel).timeout
+	_expect(plate.is_pressed and lift.is_lowered, "Plate did not move %s." % target_id)
+	hinge.receive_impulse(Vector2.RIGHT)
+	_expect(hinge.is_ready and not lift.is_transitioning, "Hinge moved held %s." % target_id)
+	player.position = Vector2(460, 476)
+	await create_timer(travel).timeout
+	_expect(not plate.is_pressed and not lift.is_lowered, "Plate did not release %s." % target_id)
+	hinge.receive_impulse(Vector2.RIGHT)
+	await create_timer(travel).timeout
+	_expect(lift.is_lowered and hinge.is_ready, "Hinge did not move released %s." % target_id)
+	player.position = Vector2(360, 476)
+	await create_timer(0.1).timeout
+	_expect(plate.is_pressed and not lift.is_transitioning, "Plate reversed %s." % target_id)
+	player.position = Vector2(460, 476)
+	await create_timer(travel).timeout
+	_expect(not lift.is_lowered, "Plate did not reset %s after a hinge hit." % target_id)
 
 
 func _verify_editor_runtime(runtime: LevelRuntimeArena) -> void:

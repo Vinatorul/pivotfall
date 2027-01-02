@@ -107,6 +107,8 @@ func receive_impulse(impulse: Vector2) -> void:
 func _request_toggle(node: Node) -> bool:
 	if not is_instance_valid(node) or not node.has_method("request_toggle"):
 		return false
+	if node.is_in_group(PressurePlate.HELD_TARGETS):
+		return false
 	if not bool(node.call("request_toggle")):
 		return false
 	var completion_signal := _target_completion_signal(node)
