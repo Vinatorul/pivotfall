@@ -109,8 +109,8 @@ func _physics_process(delta: float) -> void:
 	_update_shove_animation(delta)
 
 
-func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
-	super(impulse, from_shooter)
+func receive_impulse(impulse: Vector2, from_projectile := false) -> void:
+	super(impulse, from_projectile)
 	_cancel_attack()
 	state = State.KNOCKBACK
 	_apply_shove_visual()
