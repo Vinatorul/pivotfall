@@ -10,6 +10,9 @@ const TYPE_SHOOTER_ENEMY: String = "shooter_enemy"
 const TYPE_CATAPULT_PLATFORM: String = "catapult_platform"
 const TYPE_VERTICAL_PLATFORM: String = "vertical_platform"
 const TYPE_DOUBLE_JUMP_PICKUP: String = "double_jump_pickup"
+const TYPE_ARMOR_PICKUP: String = "armor_pickup"
+const TYPE_INVINCIBILITY_PICKUP: String = "invincibility_pickup"
+const TYPE_SHOOTING_PICKUP: String = "shooting_pickup"
 const TYPE_TOGGLE_PLATFORM: String = "toggle_platform"
 const TYPE_TOGGLE_WALL: String = "toggle_wall"
 const TYPE_PRESSURE_PLATE: String = "pressure_plate"
@@ -26,6 +29,12 @@ enum Category {
 	PROJECTILE_BLOCKER,
 }
 
+const PICKUP_TYPES: Array[String] = [
+	TYPE_DOUBLE_JUMP_PICKUP,
+	TYPE_ARMOR_PICKUP,
+	TYPE_INVINCIBILITY_PICKUP,
+	TYPE_SHOOTING_PICKUP,
+]
 const _SUPPORTED_TYPES: Array[String] = [
 	TYPE_SOLID_RECT,
 	TYPE_SPIKE_TRAP,
@@ -36,6 +45,9 @@ const _SUPPORTED_TYPES: Array[String] = [
 	TYPE_CATAPULT_PLATFORM,
 	TYPE_VERTICAL_PLATFORM,
 	TYPE_DOUBLE_JUMP_PICKUP,
+	TYPE_ARMOR_PICKUP,
+	TYPE_INVINCIBILITY_PICKUP,
+	TYPE_SHOOTING_PICKUP,
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
 	TYPE_PRESSURE_PLATE,
@@ -51,6 +63,9 @@ const _RECT_TYPES: Array[String] = [
 const _POINT_TYPES: Array[String] = [
 	TYPE_PLAYER_SPAWN,
 	TYPE_DOUBLE_JUMP_PICKUP,
+	TYPE_ARMOR_PICKUP,
+	TYPE_INVINCIBILITY_PICKUP,
+	TYPE_SHOOTING_PICKUP,
 	TYPE_PATROL_ENEMY,
 	TYPE_SHOVE_ENEMY,
 	TYPE_SHOOTER_ENEMY,
@@ -93,7 +108,6 @@ const CATAPULT_CLEARANCE := 52.0
 const _POINT_SIZES := {
 	TYPE_CATAPULT_PLATFORM: Vector2(180, 20),
 	TYPE_VERTICAL_PLATFORM: Vector2(80, 20),
-	TYPE_DOUBLE_JUMP_PICKUP: Vector2(24, 24),
 	TYPE_HINGE: Vector2(36, 36),
 }
 const _BEHAVIOR_DEFAULTS := {
@@ -149,6 +163,8 @@ static func object_size(object: Dictionary) -> Vector2:
 		var dimensions: Array = object["size"]
 		return Vector2(dimensions[0], dimensions[1])
 	var type_id: String = object.get("type", "")
+	if type_id in PICKUP_TYPES:
+		return Vector2(24, 24)
 	if has_actor_half_extents(type_id):
 		return Vector2(actor_half_extents(type_id)) * 2.0
 	return _POINT_SIZES.get(type_id, Vector2.ZERO)
@@ -186,7 +202,7 @@ static func passenger_height(objects: Array) -> float:
 
 static func point_clearance(object: Dictionary) -> Vector2:
 	var half_size := object_size(object) * 0.5
-	if object["type"] == TYPE_DOUBLE_JUMP_PICKUP:
+	if object["type"] in PICKUP_TYPES:
 		return (half_size * 1.05 + Vector2(2, 2)).ceil()
 	return half_size
 

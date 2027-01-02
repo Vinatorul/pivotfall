@@ -90,9 +90,7 @@ func _test_double_jump_arena_solution() -> void:
 	await process_frame
 
 	var player := arena.get_level_object("player_start") as Player
-	var pickup := (
-		arena.get_level_object("double_jump_1") as DoubleJumpPickup
-	)
+	var pickup := arena.get_level_object("double_jump_1") as UpgradePickup
 	var shooter := arena.get_level_object("shooter_1") as ShooterEnemy
 	_expect(
 		arena.level_loaded

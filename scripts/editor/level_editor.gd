@@ -34,6 +34,10 @@ const TOOL_PLAYER := LEVEL_OBJECT_CATALOG.TYPE_PLAYER_SPAWN
 const TOOL_DOUBLE_JUMP_PICKUP := (
 	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP
 )
+const TOOL_ARMOR_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_ARMOR_PICKUP
+const TOOL_INVINCIBILITY_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_INVINCIBILITY_PICKUP
+const TOOL_SHOOTING_PICKUP := LEVEL_OBJECT_CATALOG.TYPE_SHOOTING_PICKUP
+const DEFAULT_PICKUP_SECONDS := 5.0
 const TOOL_PATROL := LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY
 const TOOL_SHOVE := LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY
 const TOOL_SHOOTER := LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY
@@ -200,6 +204,9 @@ var linking_target_id := ""
 	TOOL_SPIKE_TRAP: spike_button,
 	TOOL_PLAYER: player_button,
 	TOOL_DOUBLE_JUMP_PICKUP: double_jump_button,
+	TOOL_ARMOR_PICKUP: $EditorView/PalettePanel/ToolScroll/ToolList/ArmorButton,
+	TOOL_INVINCIBILITY_PICKUP: $EditorView/PalettePanel/ToolScroll/ToolList/InvincibilityButton,
+	TOOL_SHOOTING_PICKUP: $EditorView/PalettePanel/ToolScroll/ToolList/ShootingButton,
 	TOOL_PATROL: patrol_button,
 	TOOL_SHOVE: shove_button,
 	TOOL_SHOOTER: shooter_button,
@@ -538,6 +545,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_set_tool(TOOL_PLAYER)
 		KEY_J:
 			_set_tool(TOOL_DOUBLE_JUMP_PICKUP)
+		KEY_A:
+			_set_tool(TOOL_ARMOR_PICKUP)
+		KEY_I:
+			_set_tool(TOOL_INVINCIBILITY_PICKUP)
+		KEY_F:
+			_set_tool(TOOL_SHOOTING_PICKUP)
 		KEY_3:
 			_set_tool(TOOL_PATROL)
 		KEY_4:
@@ -812,16 +825,12 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					{"position": (payload as Array).duplicate()}
 				)
 			_set_tool(TOOL_SELECT)
-		TOOL_DOUBLE_JUMP_PICKUP:
-			var object_id := draft.make_unique_id("double_jump")
-			selected_id = object_id
-			draft.add_object(
-				{
-					"id": object_id,
-					"type": TOOL_DOUBLE_JUMP_PICKUP,
-					"position": (payload as Array).duplicate(),
-				}
-			)
+		_ when object_type in LEVEL_OBJECT_CATALOG.PICKUP_TYPES:
+			selected_id = draft.make_unique_id(object_type.trim_suffix("_pickup"))
+			var pickup := {"id": selected_id, "type": object_type, "position": payload}
+			if object_type == TOOL_INVINCIBILITY_PICKUP:
+				pickup["duration_seconds"] = DEFAULT_PICKUP_SECONDS
+			draft.add_object(pickup)
 		TOOL_PATROL:
 			var object_id := draft.make_unique_id("patrol")
 			selected_id = object_id
@@ -1122,11 +1131,8 @@ func _refresh_inspector_hint() -> void:
 		)
 		inspector_hint.modulate = Color(0.961, 0.306, 0.267)
 		return
-	if selected.get("type", "") == TOOL_DOUBLE_JUMP_PICKUP:
-		inspector_hint.text = (
-			"ПОДБОР ОТКРЫВАЕТ ДВОЙНОЙ ПРЫЖОК\n"
-			+ "До конца текущей арены."
-		)
+	if selected.get("type", "") in UpgradePickup.HINTS:
+		inspector_hint.text = UpgradePickup.HINTS[selected["type"]]
 		inspector_hint.modulate = Color(1.0, 0.82, 0.36)
 		return
 	if selected.get("type", "") in [TOOL_PRESSURE_PLATE, TOOL_HINGE]:
@@ -2007,7 +2013,30 @@ func _add_point_properties(object: Dictionary) -> void:
 			_add_lift_travel_property(object)
 		TOOL_HINGE:
 			_add_link_properties(object)
+		_ when object["type"] in LEVEL_OBJECT_CATALOG.PICKUP_TYPES:
+			_add_pickup_properties(object)
 	_add_behavior_properties(object)
+
+
+func _add_pickup_properties(object: Dictionary) -> void:
+	var row := _make_property_row("ДЕЙСТВИЕ")
+	var options := OptionButton.new()
+	options.add_item("До конца уровня")
+	options.add_item("На время")
+	options.add_theme_font_size_override("font_size", 12)
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var timed := object.has("duration_seconds")
+	options.select(1 if timed else 0)
+	options.item_selected.connect(
+		func(index: int) -> void:
+			if syncing_ui:
+				return
+			var duration: Variant = DEFAULT_PICKUP_SECONDS if index == 1 else null
+			draft.update_object(object["id"], {"duration_seconds": duration})
+	)
+	row.add_child(options)
+	if timed:
+		_add_numeric_property("ВРЕМЯ, С", "duration_seconds", object["duration_seconds"], true)
 
 
 func _add_behavior_properties(object: Dictionary) -> void:

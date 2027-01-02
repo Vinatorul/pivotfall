@@ -85,6 +85,8 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		object[key] = values[key]
 	if object.get("shoot_through") == false:
 		object.erase("shoot_through")
+	if values.has("duration_seconds") and values["duration_seconds"] == null:
+		object.erase("duration_seconds")
 	if object["type"] == LevelObjectCatalog.TYPE_VERTICAL_PLATFORM:
 		_omit_lift_defaults(object)
 	if values.has("launch_impulse") and not values.has("landing_y"):

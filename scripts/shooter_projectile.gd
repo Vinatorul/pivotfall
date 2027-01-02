@@ -28,6 +28,9 @@ func launch(
 	direction = launch_direction.normalized()
 	rotation = direction.angle()
 	collision_exceptions.append(source.get_rid())
+	if source is Player:
+		$Trail.default_color = Color(0.25, 0.88, 0.82, 0.55)
+		$Bolt.color = Color(0.66, 0.97, 0.92)
 	set_physics_process(true)
 
 

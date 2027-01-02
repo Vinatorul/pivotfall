@@ -72,6 +72,8 @@ func _ready() -> void:
 
 func _on_contact_hazard_body_entered(body: Node2D) -> void:
 	if body is Player:
+		if body.defer_protected_contact(contact_hazard, _on_contact_hazard_body_entered):
+			return
 		var impact_direction := (
 			body.global_position - global_position
 		).normalized()
