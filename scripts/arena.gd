@@ -58,8 +58,6 @@ func resolve_lethal_hazard(
 			if is_ancestor_of(body) and not restart_scheduled:
 				body.return_to_spawn()
 			return false
-		if body.variant_id == "crush_only":
-			return false
 		if player_cause == Player.DefeatCause.HAZARD and body.variant_id == "armored":
 			return false
 	return _eliminate_enemy(body, effect_direction)
@@ -218,8 +216,6 @@ func _register_arena_enemies() -> int:
 	var count := 0
 	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
 		if is_ancestor_of(enemy):
-			if enemy is PatrolEnemy and enemy.variant_id == "crush_only":
-				enemy.crushed.connect(_eliminate_enemy)
 			count += 1
 	return count
 

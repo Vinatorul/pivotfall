@@ -1,7 +1,7 @@
 extends SceneTree
 
 const EDITOR_SCENE := preload("res://scenes/level_editor.tscn")
-const VARIANTS := ["armored", "sniper_only", "crush_only", "drowns", "lava_proof", "normal"]
+const VARIANTS := ["armored", "sniper_only", "drowns", "lava_proof", "normal"]
 
 var failures: Array[String] = []
 
@@ -41,6 +41,9 @@ func _test_schema(level: Dictionary) -> void:
 		_expect(original.ok and not patrol.has("variant"), "Legacy patrol gained a variant.")
 		patrol["variant"] = "normal"
 		_expect(LevelDataCodec.encode(level).text == original.text, "Normal changed legacy JSON.")
+		patrol["variant"] = "crush_only"
+		var legacy := LevelDataCodec.decode_text(JSON.stringify(level))
+		_expect(legacy.ok and legacy.data == original.data, "Legacy patrol did not become normal.")
 		for invalid: Variant in ["unknown", "", 1, null]:
 			patrol["variant"] = invalid
 			_expect(not LevelDataCodec.encode(level).ok, "Accepted variant %s." % str(invalid))
@@ -62,8 +65,8 @@ func _test_choice(editor: LevelEditor, kind: String) -> void:
 	var ids: Array = []
 	for index in options.item_count:
 		ids.append(options.get_item_metadata(index))
-	if kind not in ids:
-		failures.append("Missing patrol variant %s." % kind)
+	if ids.size() != VARIANTS.size() or kind not in ids:
+		failures.append("Unexpected patrol variants: %s." % [ids])
 		return
 	options.item_selected.emit(ids.find(kind))
 	var patrol := editor.draft.find_object(editor.selected_id)

@@ -1,20 +1,16 @@
 class_name PatrolEnemy
 extends CharacterBody2D
 
-signal crushed(enemy: PatrolEnemy, direction: Vector2)
-
 const VARIANT_HINTS := {
 	"normal": "Патрульный разворачивается у края. Его можно сбросить в яму или на шипы.",
 	"armored": "Щит защищает от шипов. Враг всё ещё может упасть в яму.",
 	"sniper_only": "Сбросить мишень в яму можно только выстрелом стрелка.",
-	"crush_only": "Глыбу можно только раздавить лифтом. Из ямы она вернётся на старт.",
 	"drowns": "Враг с каплей тонет при касании воды.",
 	"lava_proof": "Враг с пламенем не боится лавы.",
 }
 const VARIANT_COLORS := {
 	"armored": Color("adbfd9"),
 	"sniper_only": Color("ffcd52"),
-	"crush_only": Color("c29aff"),
 	"drowns": Color("65caff"),
 	"lava_proof": Color("ff8869"),
 }
@@ -120,10 +116,6 @@ static func draw_badge(
 		"sniper_only":
 			canvas.draw_circle(Vector2.ZERO, 5.5, ink, false, 2.0)
 			canvas.draw_circle(Vector2.ZERO, 2.0, ink)
-		"crush_only":
-			canvas.draw_rect(Rect2(-6, -7, 12, 3), ink)
-			canvas.draw_rect(Rect2(-4, -2, 8, 4), ink)
-			canvas.draw_rect(Rect2(-6, 4, 12, 3), ink)
 		"drowns":
 			canvas.draw_colored_polygon([Vector2(0, -8), Vector2(5, 2), Vector2(-5, 2)], ink)
 			canvas.draw_circle(Vector2(0, 2), 5, ink)
@@ -169,8 +161,6 @@ func _physics_process(delta: float) -> void:
 
 	var incoming := velocity
 	LiquidZone.move_actor(self)
-	if variant_id == "crush_only":
-		_check_platform_crush()
 	var bounced_off_wall := BouncySurface.bounce(self, incoming, _apply_knockback)
 	if is_on_wall() and not bounced_off_wall:
 		_turn_around()
@@ -179,34 +169,8 @@ func _physics_process(delta: float) -> void:
 	_update_patrol_animation(delta, was_processing_knockback)
 
 
-func _check_platform_crush() -> void:
-	for index in get_slide_collision_count():
-		var contact := get_slide_collision(index)
-		var normal := contact.get_normal()
-		if contact.get_depth() <= safe_margin * 2.0:
-			continue
-		var motion := PhysicsTestMotionParameters2D.new()
-		motion.from = global_transform
-		motion.motion = normal * contact.get_depth()
-		motion.margin = safe_margin
-		motion.exclude_bodies = [contact.get_collider_rid()]
-		var result := PhysicsTestMotionResult2D.new()
-		if not PhysicsServer2D.body_test_motion(get_rid(), motion, result):
-			continue
-		if result.get_collision_normal().dot(normal) >= 0.0:
-			continue
-		var pressing := contact.get_collider_velocity().dot(normal) > 0.0
-		var pressed := result.get_collider_velocity().dot(normal) < 0.0
-		if pressing and contact.get_collider() is AnimatableBody2D:
-			crushed.emit(self, normal)
-			return
-		if pressed and result.get_collider() is AnimatableBody2D:
-			crushed.emit(self, -normal)
-			return
-
-
 func survives_fall() -> bool:
-	return variant_id == "crush_only" or (variant_id == "sniper_only" and not _shot_knockback)
+	return variant_id == "sniper_only" and not _shot_knockback
 
 
 func return_to_spawn() -> void:
@@ -219,7 +183,7 @@ func return_to_spawn() -> void:
 func is_liquid_lethal(kind: String) -> bool:
 	if kind == "water":
 		return variant_id == "drowns"
-	return kind == "lava" and variant_id not in ["lava_proof", "crush_only"]
+	return kind == "lava" and variant_id != "lava_proof"
 
 
 func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
