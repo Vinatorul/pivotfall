@@ -127,7 +127,6 @@ const PATROL_VARIANTS := {
 	"normal": "Обычный",
 	"armored": "Броня",
 	"sniper_only": "Мишень",
-	"crush_only": "Глыба",
 	"drowns": "Тонет",
 	"lava_proof": "Огнеупорный",
 }

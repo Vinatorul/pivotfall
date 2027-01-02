@@ -453,6 +453,8 @@ static func _read_patrol_settings(
 	if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 		keys.append_array(["speed", "variant"])
 		var kind: Variant = object.get("variant", "normal")
+		if kind is String and kind == "crush_only":
+			kind = "normal"
 		if not kind is String or kind not in OBJECT_CATALOG.PATROL_VARIANTS:
 			errors.append("%s.variant must be a supported patrol variant." % path)
 		elif kind != "normal":
