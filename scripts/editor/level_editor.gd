@@ -47,7 +47,6 @@ const TOOL_SHOVE := LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY
 const TOOL_SHOOTER := LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY
 const TOOL_CATAPULT := LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM
 const TOOL_LIFT := LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
-const TOOL_PISTON := LEVEL_OBJECT_CATALOG.TYPE_PISTON
 const TOOL_TOGGLE := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
 const TOOL_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
@@ -55,6 +54,7 @@ const TOOL_PRESSURE_PLATE := LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE
 
 const LIFT_DIRECTION_LABELS := {"down": "ВНИЗ", "left": "ВЛЕВО", "right": "ВПРАВО", "up": "ВВЕРХ"}
 const SETTING_LABELS := {
+	"travel_time": "В ПУТИ, С",
 	"patrol_speed": "ПАТРУЛЬ",
 	"detection_range": "РАДИУС",
 	"vertical_detection_tolerance": "ДОПУСК Y",
@@ -142,7 +142,6 @@ var linking_target_id := ""
 @onready var lift_button: Button = (
 	$EditorView/PalettePanel/ToolScroll/ToolList/LiftButton
 )
-@onready var piston_button: Button = $EditorView/PalettePanel/ToolScroll/ToolList/PistonButton
 @onready var hinge_button: Button = (
 	$EditorView/PalettePanel/ToolScroll/ToolList/HingeButton
 )
@@ -226,7 +225,6 @@ var linking_target_id := ""
 	TOOL_WALL: wall_button,
 	TOOL_CATAPULT: catapult_button,
 	TOOL_LIFT: lift_button,
-	TOOL_PISTON: piston_button,
 	TOOL_HINGE: hinge_button,
 	TOOL_PRESSURE_PLATE: pressure_plate_button,
 }
@@ -584,8 +582,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_set_tool(TOOL_CATAPULT)
 		KEY_9:
 			_set_tool(TOOL_LIFT)
-		KEY_T:
-			_set_tool(TOOL_PISTON)
 		KEY_0:
 			_set_tool(TOOL_WALL)
 		KEY_P:
@@ -921,8 +917,8 @@ func _place_object(object_type: String, payload: Variant) -> void:
 					"position": (payload as Array).duplicate(),
 				}
 			)
-		TOOL_LIFT, TOOL_PISTON:
-			selected_id = draft.make_unique_id("lift" if object_type == TOOL_LIFT else "piston")
+		TOOL_LIFT:
+			selected_id = draft.make_unique_id("lift")
 			draft.add_object({"id": selected_id, "type": object_type, "position": payload})
 		TOOL_HINGE:
 			var object_id := draft.make_unique_id("hinge")
@@ -1053,7 +1049,7 @@ func _active_link_source_type() -> String:
 func _missing_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Сначала добавьте механизм на поле."
-	return "Сначала нужна платформа, ворота, лифт или поршень."
+	return "Сначала нужна платформа, ворота или лифт."
 
 
 func _choose_link_target_notice(source_id: String, source_type: String) -> String:
@@ -1065,7 +1061,7 @@ func _choose_link_target_notice(source_id: String, source_type: String) -> Strin
 func _invalid_link_target_notice(source_type: String) -> String:
 	if source_type == TOOL_HINGE:
 		return "Цель шарнира должна быть поддерживаемым механизмом."
-	return "С плитой можно связать платформу, ворота, лифт или поршень."
+	return "С плитой можно связать платформу, ворота или лифт."
 
 
 func _link_targets(source_type: String) -> Array[String]:
@@ -2047,7 +2043,7 @@ func _add_point_properties(object: Dictionary) -> void:
 			_add_patrol_variant_property(object.get("variant", "normal"))
 		TOOL_SHOVE:
 			_add_direction_property(int(object["direction"]))
-		TOOL_LIFT, TOOL_PISTON:
+		TOOL_LIFT:
 			_add_lift_travel_property(object)
 		TOOL_HINGE:
 			_add_link_properties(object)
@@ -2131,8 +2127,6 @@ func _add_lift_travel_property(object: Dictionary) -> void:
 	var row := _make_property_row("TRAVEL")
 	var options := OptionButton.new()
 	for direction: String in LIFT_DIRECTION_LABELS:
-		if direction == "up" and object["type"] != TOOL_PISTON:
-			continue
 		var index := options.item_count
 		options.add_item(LIFT_DIRECTION_LABELS[direction])
 		options.set_item_metadata(index, direction)

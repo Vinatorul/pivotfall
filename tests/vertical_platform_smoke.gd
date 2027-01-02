@@ -160,7 +160,6 @@ func _test_builtin_schema_and_preview() -> void:
 		"travel_offset",
 		"direction",
 		"warning_time",
-		"travel_time",
 		"speed",
 		"scene_path",
 	]:
@@ -249,7 +248,7 @@ func _test_builtin_schema_and_preview() -> void:
 func _test_horizontal_corridor() -> void:
 	var data := _make_bounds_level([460, 330])
 	var lift := _object_by_id(data, "lift_1")
-	for invalid: Variant in ["up", "diagonal", 1, null]:
+	for invalid: Variant in ["diagonal", 1, null]:
 		lift["travel_direction"] = invalid
 		_expect_invalid_with_fragments(data, "invalid lift direction", ["travel_direction"])
 	for direction: String in ["left", "right"]:

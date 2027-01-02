@@ -59,7 +59,6 @@ const TOOL_CATAPULT_PLATFORM := (
 const TOOL_VERTICAL_PLATFORM := (
 	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM
 )
-const TOOL_PISTON := LEVEL_OBJECT_CATALOG.TYPE_PISTON
 const TOOL_TOGGLE_PLATFORM := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM
 const TOOL_TOGGLE_WALL := LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_WALL
 const TOOL_HINGE := LEVEL_OBJECT_CATALOG.TYPE_HINGE
@@ -72,7 +71,6 @@ const DRAW_ORDER := [
 	TOOL_TOGGLE_WALL,
 	TOOL_PRESSURE_PLATE,
 	TOOL_VERTICAL_PLATFORM,
-	TOOL_PISTON,
 	TOOL_CATAPULT_PLATFORM,
 	TOOL_SPIKE_TRAP,
 	TOOL_DOUBLE_JUMP_PICKUP,
@@ -101,7 +99,6 @@ const HIT_ORDER := [
 	TOOL_TOGGLE_PLATFORM,
 	TOOL_TOGGLE_WALL,
 	TOOL_VERTICAL_PLATFORM,
-	TOOL_PISTON,
 	TOOL_SOLID_RECT,
 	TOOL_LAVA,
 	TOOL_WATER,
@@ -513,7 +510,7 @@ static func clamp_point_position(position: Vector2, object: Dictionary) -> Vecto
 	match object["type"]:
 		TOOL_CATAPULT_PLATFORM:
 			return clamp_catapult_position(position, object)
-		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
+		TOOL_VERTICAL_PLATFORM:
 			return clamp_vertical_platform_position(position, object)
 	var radius := LEVEL_OBJECT_CATALOG.point_clearance(object)
 	return _clamp_playfield(position, radius, radius)
@@ -740,7 +737,7 @@ func _draw_point_object(object: Dictionary, view_rect: Rect2, alpha: float, ghos
 	var moving := _drag_kind == TOOL_SELECT and _drag_moved and _drag_object_id == object_id
 	var preview := ghost or (not object_id.is_empty() and object_id == _selected_id and not moving)
 	match object_type:
-		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
+		TOOL_VERTICAL_PLATFORM:
 			_draw_vertical_platform(object, view_rect, alpha, preview)
 		TOOL_CATAPULT_PLATFORM:
 			_draw_catapult(object, view_rect, alpha, preview)
@@ -863,26 +860,21 @@ func _draw_vertical_platform(
 	var lower := vertical_platform_lower_rect(position, object)
 	if show_preview:
 		_draw_lift_corridor(upper.merge(lower), view_rect, alpha)
-	var piston: bool = object["type"] == TOOL_PISTON
-	_draw_track(upper, lower, view_rect, alpha, piston)
+	_draw_track(upper, lower, view_rect, alpha)
 	_draw_vertical_stop(upper, view_rect, alpha)
 	_draw_vertical_stop(lower, view_rect, alpha)
 	if show_preview:
 		var target := COLOR_VERTICAL_TARGET
 		_draw_platform_body(lower, view_rect, alpha, COLOR_VERTICAL_TARGET_FILL, target, target)
 		_draw_attached_spikes(object, upper, view_rect, alpha)
-	_draw_vertical_platform_body(upper, view_rect, alpha, piston)
+	_draw_vertical_platform_body(upper, view_rect, alpha)
 	if show_preview:
 		_draw_lift_direction_arrow(position, lower.get_center(), view_rect, alpha)
 		_draw_vertical_passenger_preview(object, view_rect, alpha)
 
 
-func _draw_track(upper: Rect2, lower: Rect2, view_rect: Rect2, alpha: float, piston: bool) -> void:
+func _draw_track(upper: Rect2, lower: Rect2, view_rect: Rect2, alpha: float) -> void:
 	var start := _logical_rect_to_local(upper, view_rect)
-	if piston:
-		var offset := lower.get_center() - upper.get_center()
-		VerticalPlatform.draw_piston(self, start, offset, _canvas_scale(), alpha)
-		return
 	draw_line(
 		start.get_center(),
 		_logical_point_to_local(lower.get_center(), view_rect),
@@ -935,18 +927,15 @@ func _draw_platform_body(
 	draw_rect(local_rect, _with_alpha(outline, alpha), false, 2.0)
 
 
-func _draw_vertical_platform_body(
-	rect: Rect2, view_rect: Rect2, alpha: float, piston: bool
-) -> void:
-	var body := VerticalPlatform.PISTON_COLOR if piston else COLOR_VERTICAL_PLATFORM
-	var edge := VerticalPlatform.PISTON_EDGE if piston else COLOR_VERTICAL_EDGE
-	var accent := VerticalPlatform.PISTON_ACCENT if piston else COLOR_VERTICAL_ACCENT
-	_draw_platform_body(rect, view_rect, alpha, body, edge, accent)
+func _draw_vertical_platform_body(rect: Rect2, view_rect: Rect2, alpha: float) -> void:
+	_draw_platform_body(
+		rect, view_rect, alpha, COLOR_VERTICAL_PLATFORM, COLOR_VERTICAL_EDGE, COLOR_VERTICAL_ACCENT
+	)
 	var radius := VerticalPlatform.port_radius(rect.size) * _canvas_scale()
 	_draw_diamond(
 		_logical_point_to_local(rect.get_center(), view_rect),
 		Vector2.ONE * radius,
-		_with_alpha(accent, alpha)
+		_with_alpha(COLOR_VERTICAL_ACCENT, alpha)
 	)
 
 
@@ -1884,7 +1873,7 @@ func _bounds_for_object(object: Dictionary) -> Rect2:
 			var radius := Vector2.ONE * RotatingPlatform.pivot_radius(bounds.size)
 			var pivot := _point_from_payload(object["position"])
 			return bounds.merge(Rect2(pivot - radius, radius * 2.0))
-		TOOL_VERTICAL_PLATFORM, TOOL_PISTON:
+		TOOL_VERTICAL_PLATFORM:
 			return LEVEL_OBJECT_CATALOG.lift_corridor(bounds, object)
 	return bounds
 
