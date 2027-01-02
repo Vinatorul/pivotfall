@@ -235,10 +235,17 @@ func get_arena_title() -> String:
 func get_help_text() -> String:
 	var text := str(level_data.get("objective", ""))
 	var types: Array[String] = []
+	var patrol_variants: Array[String] = []
 	for object: Dictionary in level_data.get("objects", []):
 		var object_type := str(object.get("type", ""))
 		if not types.has(object_type):
 			types.append(object_type)
+		if object_type == LevelObjectCatalog.TYPE_PATROL_ENEMY:
+			var kind: String = object.get("variant", "normal")
+			if kind != "normal" and kind not in patrol_variants:
+				patrol_variants.append(kind)
+	for kind in patrol_variants:
+		text += "\n\n" + PatrolEnemy.VARIANT_HINTS[kind]
 	if types.has("pressure_plate"):
 		text += (
 			"\n\nПлита нажата, пока на ней стоит герой или враг. "

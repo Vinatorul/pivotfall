@@ -76,6 +76,11 @@ func _test_editor() -> void:
 	root.add_child(editor)
 	editor.draft.replace(LevelDataValidator.validate_and_normalize(_level()).data)
 	await process_frame
+	var shortcut := InputEventKey.new()
+	shortcut.physical_keycode = KEY_V
+	shortcut.pressed = true
+	editor._unhandled_key_input(shortcut)
+	_expect(editor.active_tool == INVINCIBILITY, "V did not select invincibility")
 	var position := Vector2(260, 200)
 	for kind: String in EQUIPMENT:
 		var button := editor._palette_button_for_tool(kind)
@@ -203,8 +208,10 @@ func _test_protection() -> void:
 
 
 func _test_contact_expiry() -> void:
-	for x in [180, 600]:
-		var arena := _arena(_level())
+	var data := _level()
+	data.objects.append({"id": "lava", "type": "lava", "rect": [700, 456, 60, 40]})
+	for x in [180, 600, 720]:
+		var arena := _arena(data)
 		var hero := arena.get_level_object("hero") as Player
 		hero.collect_upgrade(INVINCIBILITY, 0.2)
 		hero.position.x = x

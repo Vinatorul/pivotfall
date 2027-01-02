@@ -7,6 +7,7 @@ const LEVEL_OBJECT_CATALOG := preload(
 const SOLID_RECT_SCENE := preload(
 	"res://scenes/level_solid_rect.tscn"
 )
+const LIQUID_SCENE := preload("res://scenes/liquid_zone.tscn")
 const SPIKE_TRAP_SCENE := preload("res://scenes/spike_trap.tscn")
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 const PATROL_ENEMY_SCENE := preload(
@@ -35,6 +36,8 @@ const PRESSURE_PLATE_SCENE := preload(
 
 const OBJECT_SCENES := {
 	LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT: SOLID_RECT_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_WATER: LIQUID_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_LAVA: LIQUID_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP: SPIKE_TRAP_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE: PRESSURE_PLATE_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM: TOGGLE_PLATFORM_SCENE,
@@ -44,6 +47,7 @@ const OBJECT_SCENES := {
 	LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY: SHOVE_ENEMY_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY: SHOOTER_ENEMY_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM: CATAPULT_PLATFORM_SCENE,
+	LEVEL_OBJECT_CATALOG.TYPE_PISTON: VERTICAL_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM: VERTICAL_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP: UPGRADE_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_ARMOR_PICKUP: UPGRADE_SCENE,
@@ -98,16 +102,19 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 			node.free()
 			_discard_placements(placements)
 			return _failure(errors)
-		if node is SpikeTrap:
+		if node is SpikeTrap or node is LiquidZone:
 			var hazard_resolver := Callable(arena, "resolve_lethal_hazard")
 			if not hazard_resolver.is_valid():
-				errors.append(
-					"Runtime arena cannot resolve spike_trap hazards."
-				)
+				errors.append("Runtime arena cannot resolve %s hazards." % definition["type"])
 				node.free()
 				_discard_placements(placements)
 				return _failure(errors)
-			(node as SpikeTrap).body_entered.connect(_spike_hit.bind(node, hazard_resolver))
+			if node is LiquidZone:
+				node.lethal_contact.connect(
+					hazard_resolver.bind(Player.DefeatCause.LAVA, Vector2.UP)
+				)
+			else:
+				node.body_entered.connect(_spike_hit.bind(node, hazard_resolver))
 		var parent := (
 			geometry_parent
 			if build_result["parent"] == "geometry"
@@ -187,8 +194,13 @@ static func _configure_rect_object(node: Node2D, definition: Dictionary) -> void
 	match definition["type"]:
 		LEVEL_OBJECT_CATALOG.TYPE_SOLID_RECT:
 			(node as LevelSolidRect).configure(
-				rect, definition.get("one_way", false), definition.get("shoot_through", false)
+				rect,
+				definition.get("one_way", false),
+				definition.get("shoot_through", false),
+				definition.get("ice", false)
 			)
+		LEVEL_OBJECT_CATALOG.TYPE_WATER, LEVEL_OBJECT_CATALOG.TYPE_LAVA:
+			(node as LiquidZone).configure(rect, definition["type"])
 		LEVEL_OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 			(node as SpikeTrap).configure(rect)
 		LEVEL_OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
@@ -205,10 +217,12 @@ static func _configure_point_object(node: Node2D, definition: Dictionary) -> voi
 	if node is UpgradePickup:
 		node.upgrade_type = type
 		node.duration_seconds = definition.get("duration_seconds", INF)
-	if type == LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
-		(node as VerticalPlatform).travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)
+	if node is VerticalPlatform:
+		node.is_piston = type == LEVEL_OBJECT_CATALOG.TYPE_PISTON
+		node.travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)
 	if type == LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 		(node as PatrolEnemy).patrol_speed = float(definition["speed"])
+		(node as PatrolEnemy).variant_id = definition.get("variant", "normal")
 	if type in [LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY, LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY]:
 		(node as PatrolEnemy).patrol_direction = float(definition["direction"])
 	var behavior := LEVEL_OBJECT_CATALOG.behavior(definition)

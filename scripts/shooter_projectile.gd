@@ -13,6 +13,7 @@ signal impacted(collider: CollisionObject2D)
 var direction := Vector2.LEFT
 var distance_travelled := 0.0
 var collision_exceptions: Array[RID] = []
+var _fired_by_shooter := false
 
 
 func _ready() -> void:
@@ -25,6 +26,7 @@ func launch(
 	source: CollisionObject2D
 ) -> void:
 	global_position = origin
+	_fired_by_shooter = source is ShooterEnemy
 	direction = launch_direction.normalized()
 	rotation = direction.angle()
 	collision_exceptions.append(source.get_rid())
@@ -138,7 +140,8 @@ func _apply_impulse(target: CollisionObject2D) -> void:
 	if not target.has_method("receive_impulse"):
 		return
 
-	target.call(
-		"receive_impulse",
-		direction * horizontal_impulse + Vector2(0.0, vertical_impulse)
-	)
+	var impulse := direction * horizontal_impulse + Vector2(0.0, vertical_impulse)
+	if target is PatrolEnemy:
+		target.receive_impulse(impulse, _fired_by_shooter)
+	else:
+		target.call("receive_impulse", impulse)

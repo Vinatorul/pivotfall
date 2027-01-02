@@ -6,9 +6,9 @@ signal collected(player: Player)
 const HINTS := {
 	LevelObjectCatalog.TYPE_DOUBLE_JUMP_PICKUP:
 	"ДВОЙНОЙ ПРЫЖОК\nВ ботинках можно прыгнуть ещё раз в воздухе.",
-	LevelObjectCatalog.TYPE_ARMOR_PICKUP: "Щит защищает от одного удара или касания шипов.",
+	LevelObjectCatalog.TYPE_ARMOR_PICKUP: "Щит один раз спасает от врага, шипов или лавы.",
 	LevelObjectCatalog.TYPE_INVINCIBILITY_PICKUP:
-	"Пока герой светится, враги и шипы ему не страшны.",
+	"Пока герой светится, враги, шипы и лава ему не страшны.",
 	LevelObjectCatalog.TYPE_SHOOTING_PICKUP:
 	"С бластером герой стреляет по кнопке удара в ту сторону, куда смотрит.",
 }

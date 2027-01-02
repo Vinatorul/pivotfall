@@ -55,6 +55,8 @@ func _run() -> void:
 		await _test_editor_and_canvas(validation["data"])
 	_test_validation_messages(fixture)
 	_test_invalid_dimensions()
+	_test_surface_schema()
+	_test_piston_schema()
 	_test_legacy_levels()
 	_finish()
 
@@ -129,9 +131,14 @@ func _test_pressure_contract() -> void:
 	_expect(
 		_same_string_set(
 			targets,
-			[CATALOG.TYPE_TOGGLE_PLATFORM, CATALOG.TYPE_TOGGLE_WALL, CATALOG.TYPE_VERTICAL_PLATFORM]
+			[
+				CATALOG.TYPE_TOGGLE_PLATFORM,
+				CATALOG.TYPE_TOGGLE_WALL,
+				CATALOG.TYPE_VERTICAL_PLATFORM,
+				CATALOG.TYPE_PISTON,
+			]
 		),
-		"Pressure targets must be toggle platforms, walls or lifts."
+		"Pressure targets must be toggle platforms, walls, lifts or pistons."
 	)
 	for category: LevelObjectCatalog.Category in [
 		CATALOG.Category.SUPPORT,
@@ -275,7 +282,7 @@ func _test_resized_level(editor: LevelEditor) -> void:
 	for object: Dictionary in decoded.data.objects:
 		var node := arena.get_level_object(object.id)
 		var path := "CollisionShape2D"
-		if object.type == CATALOG.TYPE_VERTICAL_PLATFORM:
+		if CATALOG.is_lift(object.type):
 			path = "Platform/CollisionShape2D"
 		elif object.type == CATALOG.TYPE_CATAPULT_PLATFORM:
 			path = "RestCollision"
@@ -322,6 +329,44 @@ func _test_invalid_dimensions() -> void:
 	)
 	shooter["size"] = [121, 59]
 	_expect(not VALIDATOR.validate_and_normalize(level).ok, "Missed shooter overlap with the gate.")
+
+
+func _test_surface_schema() -> void:
+	for flag: Dictionary in [
+		{"ice": 1}, {"ice": true, "one_way": true}, {"ice": true, "shoot_through": true}
+	]:
+		var data := _fixture()
+		_object_by_id(data, "floor").merge(flag)
+		_expect(not LevelDataCodec.encode(data).ok, "Invalid ice configuration accepted: %s" % flag)
+	for kind: String in ["water", "lava"]:
+		var data := _fixture()
+		var liquid := _object_by_id(data, kind)
+		liquid["rect"] = [400, 460, 80, 36]
+		_expect(LevelDataCodec.encode(data).ok, "Liquid cannot cover spikes: " + kind)
+		liquid["starts_active"] = false
+		_expect(not LevelDataCodec.encode(data).ok, "Liquid accepted toggle settings: " + kind)
+		liquid.erase("starts_active")
+		liquid["rect"] = [31, 300, 80, 36]
+		_expect(not LevelDataCodec.encode(data).ok, "Liquid escaped the playfield: " + kind)
+
+
+func _test_piston_schema() -> void:
+	var data := _fixture()
+	var piston := _object_by_id(data, "piston")
+	piston["travel_direction"] = "up"
+	piston["travel_distance"] = 58
+	_expect(LevelDataCodec.encode(data).ok, "Piston could not reach the ceiling.")
+	piston["travel_distance"] = 59
+	_expect(not LevelDataCodec.encode(data).ok, "Piston escaped the playfield.")
+	piston["travel_distance"] = 58
+	piston["type"] = CATALOG.TYPE_VERTICAL_PLATFORM
+	_expect(not LevelDataCodec.encode(data).ok, "Ordinary lift accepted upward travel.")
+	piston["type"] = CATALOG.TYPE_PISTON
+	var plate := _object_by_id(data, "plate")
+	plate["target_id"] = "piston"
+	_expect(not LevelDataCodec.encode(data).ok, "Inverted pressure plate controlled a piston.")
+	plate["active_while_pressed"] = true
+	_expect(LevelDataCodec.encode(data).ok, "Plate could not control a piston.")
 
 
 func _test_legacy_levels() -> void:
@@ -424,12 +469,15 @@ func _fixture() -> Dictionary:
 func _fixture_objects() -> Array[Dictionary]:
 	var objects: Array[Dictionary] = [
 		{"id": "floor", "type": CATALOG.TYPE_SOLID_RECT, "rect": [32, 496, 896, 44]},
+		{"id": "water", "type": CATALOG.TYPE_WATER, "rect": [380, 100, 120, 60]},
+		{"id": "lava", "type": CATALOG.TYPE_LAVA, "rect": [510, 100, 80, 60]},
 		{"id": "spikes", "type": CATALOG.TYPE_SPIKE_TRAP, "rect": [400, 476, 80, 20]},
 		{"id": "player_start", "type": CATALOG.TYPE_PLAYER_SPAWN, "position": [100, 450]},
 		{"id": "patrol", "type": CATALOG.TYPE_PATROL_ENEMY, "position": [220, 450]},
 		{"id": "shove", "type": CATALOG.TYPE_SHOVE_ENEMY, "position": [300, 450]},
 		{"id": "shooter", "type": CATALOG.TYPE_SHOOTER_ENEMY, "position": [780, 450]},
 		{"id": "catapult", "type": CATALOG.TYPE_CATAPULT_PLATFORM, "position": [40, 300]},
+		{"id": "piston", "type": CATALOG.TYPE_PISTON, "position": [640, 100]},
 		{"id": "lift", "type": CATALOG.TYPE_VERTICAL_PLATFORM, "position": [860, 100]},
 		{"id": "double_jump", "type": CATALOG.TYPE_DOUBLE_JUMP_PICKUP, "position": [360, 200]},
 		{"id": "armor", "type": CATALOG.TYPE_ARMOR_PICKUP, "position": [420, 200]},

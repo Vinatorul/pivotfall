@@ -196,6 +196,8 @@ func _overlapping_character_bodies() -> Array[CharacterBody2D]:
 
 
 func _find_ejection_motion(body: CharacterBody2D) -> Vector2:
+	if body is PatrolEnemy and body.variant_id == "sniper_only":
+		return Vector2.ZERO
 	var preferred_direction := _preferred_ejection_direction(body)
 	for direction: float in [
 		preferred_direction,

@@ -97,7 +97,7 @@ func _physics_process(delta: float) -> void:
 			State.RECOVERY:
 				_process_recovery(delta)
 
-	move_and_slide()
+	LiquidZone.move_actor(self)
 
 	if is_on_wall():
 		if state == State.LUNGE:
@@ -108,8 +108,8 @@ func _physics_process(delta: float) -> void:
 	_update_shove_animation(delta)
 
 
-func receive_impulse(impulse: Vector2) -> void:
-	super(impulse)
+func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
+	super(impulse, from_shooter)
 	_cancel_attack()
 	state = State.KNOCKBACK
 	_apply_shove_visual()
