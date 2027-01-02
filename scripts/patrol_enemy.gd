@@ -1,6 +1,26 @@
 class_name PatrolEnemy
 extends CharacterBody2D
 
+signal crushed(enemy: PatrolEnemy, direction: Vector2)
+
+const VARIANT_HINTS := {
+	"normal": "Патрульный разворачивается у края. Его можно сбросить в яму или на шипы.",
+	"armored": "Щит защищает от шипов. Враг всё ещё может упасть в яму.",
+	"sniper_only": "Сбросить мишень в яму можно только выстрелом стрелка.",
+	"crush_only": "Глыбу можно только раздавить лифтом. Из ямы она вернётся на старт.",
+	"drowns": "Враг с каплей тонет при касании воды.",
+	"lava_proof": "Враг с пламенем не боится лавы.",
+}
+const VARIANT_COLORS := {
+	"armored": Color("adbfd9"),
+	"sniper_only": Color("ffcd52"),
+	"crush_only": Color("c29aff"),
+	"drowns": Color("65caff"),
+	"lava_proof": Color("ff8869"),
+}
+const FLAME := [
+	Vector2(-6, -3), Vector2(-2, 0), Vector2(0, -9), Vector2(6, 1), Vector2(4, 6), Vector2(-4, 6)
+]
 const PATROL_VISUAL_HALF_HEIGHT := 21.0
 const PATROL_VISUAL_HALF_WIDTH := 15.0
 const KNOCKBACK_LOCK_TIME := 0.28
@@ -28,9 +48,13 @@ const MAXIMUM_FALL_SPEED := 900.0
 @export_range(0.0, 0.2, 0.01) var patrol_knockback_stretch := 0.07
 @export_range(0.0, 0.2, 0.01) var patrol_knockback_lean := 0.075
 
+var variant_id := "normal"
+var _shot_knockback := false
+
 @onready var visual: Node2D = $Visual
 @onready var edge_probe: RayCast2D = $EdgeProbe
 @onready var contact_hazard: Area2D = $ContactHazard
+@onready var _spawn_position := position
 
 var gravity: float = float(
 	ProjectSettings.get_setting("physics/2d/default_gravity", 1500.0)
@@ -58,6 +82,8 @@ func configure_size(dimensions: Vector2) -> void:
 
 
 func _ready() -> void:
+	if variant_id != "normal":
+		_apply_variant_visual()
 	contact_hazard.body_entered.connect(
 		_on_contact_hazard_body_entered
 	)
@@ -68,6 +94,42 @@ func _ready() -> void:
 	patrol_base_visual_scale_x = absf(visual.scale.x)
 	_sync_direction()
 	_apply_patrol_visual()
+
+
+func _apply_variant_visual() -> void:
+	var color: Color = VARIANT_COLORS[variant_id]
+	$Visual/Body.color = color
+	$Visual/FootLeft.color = color.darkened(0.35)
+	$Visual/FootRight.color = color.darkened(0.35)
+	var badge := Node2D.new()
+	badge.draw.connect(draw_badge.bind(badge, variant_id, Rect2(-15, -18, 30, 36), 1, 1.0))
+	visual.add_child(badge)
+
+
+static func draw_badge(
+	canvas: CanvasItem, kind: String, rect: Rect2, direction: int, alpha: float
+) -> void:
+	var center := rect.get_center() - Vector2(direction * rect.size.x * 0.22, 0)
+	var ink := Color(0.1, 0.12, 0.2, alpha)
+	canvas.draw_set_transform(center, 0.0, rect.size / Vector2(30, 36))
+	match kind:
+		"armored":
+			canvas.draw_colored_polygon(
+				[Vector2(-6, -7), Vector2(6, -7), Vector2(5, 2), Vector2(0, 7), Vector2(-5, 2)], ink
+			)
+		"sniper_only":
+			canvas.draw_circle(Vector2.ZERO, 5.5, ink, false, 2.0)
+			canvas.draw_circle(Vector2.ZERO, 2.0, ink)
+		"crush_only":
+			canvas.draw_rect(Rect2(-6, -7, 12, 3), ink)
+			canvas.draw_rect(Rect2(-4, -2, 8, 4), ink)
+			canvas.draw_rect(Rect2(-6, 4, 12, 3), ink)
+		"drowns":
+			canvas.draw_colored_polygon([Vector2(0, -8), Vector2(5, 2), Vector2(-5, 2)], ink)
+			canvas.draw_circle(Vector2(0, 2), 5, ink)
+		"lava_proof":
+			canvas.draw_colored_polygon(FLAME, ink)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
 func _on_contact_hazard_body_entered(body: Node2D) -> void:
@@ -86,7 +148,6 @@ func _on_contact_hazard_body_entered(body: Node2D) -> void:
 func _physics_process(delta: float) -> void:
 	if _consume_impact_freeze_frame():
 		return
-
 	_update_hit_flash(delta)
 
 	if not is_on_floor():
@@ -97,6 +158,8 @@ func _physics_process(delta: float) -> void:
 		knockback_time_remaining = maxf(knockback_time_remaining - delta, 0.0)
 		velocity.x = move_toward(velocity.x, 0.0, knockback_drag * delta)
 	else:
+		if is_on_floor():
+			_shot_knockback = false
 		if is_on_floor() and not edge_probe.is_colliding():
 			_turn_around()
 			_start_patrol_turn_visual()
@@ -104,6 +167,8 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	if variant_id == "crush_only":
+		_check_platform_crush()
 	if is_on_wall():
 		_turn_around()
 		if not was_processing_knockback:
@@ -112,7 +177,53 @@ func _physics_process(delta: float) -> void:
 	_update_patrol_animation(delta, was_processing_knockback)
 
 
-func receive_impulse(impulse: Vector2) -> void:
+func _check_platform_crush() -> void:
+	for index in get_slide_collision_count():
+		var contact := get_slide_collision(index)
+		var normal := contact.get_normal()
+		if contact.get_depth() <= safe_margin * 2.0:
+			continue
+		var motion := PhysicsTestMotionParameters2D.new()
+		motion.from = global_transform
+		motion.motion = normal * contact.get_depth()
+		motion.margin = safe_margin
+		motion.exclude_bodies = [contact.get_collider_rid()]
+		var result := PhysicsTestMotionResult2D.new()
+		if not PhysicsServer2D.body_test_motion(get_rid(), motion, result):
+			continue
+		if result.get_collision_normal().dot(normal) >= 0.0:
+			continue
+		var pressing := contact.get_collider_velocity().dot(normal) > 0.0
+		var pressed := result.get_collider_velocity().dot(normal) < 0.0
+		if pressing and contact.get_collider() is AnimatableBody2D:
+			crushed.emit(self, normal)
+			return
+		if pressed and result.get_collider() is AnimatableBody2D:
+			crushed.emit(self, -normal)
+			return
+
+
+func survives_fall() -> bool:
+	return variant_id == "crush_only" or (variant_id == "sniper_only" and not _shot_knockback)
+
+
+func return_to_spawn() -> void:
+	position = _spawn_position
+	velocity = Vector2.ZERO
+	knockback_time_remaining = 0.0
+	impact_freeze_frames_remaining = 0
+
+
+func is_liquid_lethal(kind: String) -> bool:
+	if kind == "water":
+		return variant_id == "drowns"
+	return kind == "lava" and variant_id not in ["lava_proof", "crush_only"]
+
+
+func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
+	if variant_id == "sniper_only" and not from_shooter:
+		return
+	_shot_knockback = from_shooter
 	patrol_knockback_visual_direction = (
 		signf(impulse.x)
 		if not is_zero_approx(impulse.x)

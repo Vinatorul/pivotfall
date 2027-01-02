@@ -128,13 +128,13 @@ func _physics_process(delta: float) -> void:
 	_update_shooter_animation(delta)
 
 
-func receive_impulse(impulse: Vector2) -> void:
+func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
 	knockback_visual_direction = (
 		signf(impulse.x)
 		if not is_zero_approx(impulse.x)
 		else facing_direction
 	)
-	super(impulse)
+	super(impulse, from_shooter)
 	_cancel_aim()
 	_track_player()
 	state = State.KNOCKBACK

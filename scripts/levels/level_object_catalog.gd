@@ -96,6 +96,14 @@ const _POINT_SIZES := {
 	TYPE_DOUBLE_JUMP_PICKUP: Vector2(24, 24),
 	TYPE_HINGE: Vector2(36, 36),
 }
+const PATROL_VARIANTS := {
+	"normal": "Обычный",
+	"armored": "Броня",
+	"sniper_only": "Мишень",
+	"crush_only": "Глыба",
+	"drowns": "Тонет",
+	"lava_proof": "Огнеупорный",
+}
 const _BEHAVIOR_DEFAULTS := {
 	TYPE_SHOVE_ENEMY:
 	{

@@ -203,6 +203,7 @@ static func _configure_point_object(node: Node2D, definition: Dictionary) -> voi
 		(node as VerticalPlatform).travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)
 	if type == LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 		(node as PatrolEnemy).patrol_speed = float(definition["speed"])
+		(node as PatrolEnemy).variant_id = definition.get("variant", "normal")
 	if type in [LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY, LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY]:
 		(node as PatrolEnemy).patrol_direction = float(definition["direction"])
 	var behavior := LEVEL_OBJECT_CATALOG.behavior(definition)

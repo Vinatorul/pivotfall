@@ -1262,7 +1262,9 @@ func _draw_actor(
 		direction = -1 if aim["direction"].x < 0.0 else 1
 	var bounds := LEVEL_OBJECT_CATALOG.object_rect(object)
 	var local_rect := _logical_rect_to_local(bounds, view_rect)
-	_draw_actor_body(object_type, local_rect, direction, alpha)
+	_draw_actor_body(object, local_rect, direction, alpha)
+	if object.has("variant"):
+		PatrolEnemy.draw_badge(self, object["variant"], local_rect, direction, alpha)
 	if object_type == TOOL_SHOOTER_ENEMY:
 		_draw_shooter_barrel(aim, view_rect, alpha)
 	elif object_type != TOOL_PLAYER_SPAWN:
@@ -1274,8 +1276,9 @@ func _draw_actor(
 		)
 
 
-func _draw_actor_body(object_type: String, local_rect: Rect2, direction: int, alpha: float) -> void:
-	var body_color := COLOR_PATROL
+func _draw_actor_body(object: Dictionary, local_rect: Rect2, direction: int, alpha: float) -> void:
+	var object_type: String = object["type"]
+	var body_color: Color = PatrolEnemy.VARIANT_COLORS.get(object.get("variant"), COLOR_PATROL)
 	var face_color := COLOR_PATROL_FACE
 	match object_type:
 		TOOL_PLAYER_SPAWN:
