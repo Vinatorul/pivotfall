@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/liquid_zone.gd" id="1_liquid"]
+
+[node name="LiquidZone" type="Area2D"]
+z_index = -1
+collision_layer = 0
+collision_mask = 6
+monitorable = false
+script = ExtResource("1_liquid")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]

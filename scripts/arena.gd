@@ -129,6 +129,8 @@ func _on_player_defeated(
 	match cause:
 		Player.DefeatCause.FALL:
 			status_label.text = "ПАДЕНИЕ  /  ПЕРЕЗАПУСК..."
+		Player.DefeatCause.LAVA:
+			status_label.text = "ЛАВА  /  ПЕРЕЗАПУСК..."
 		Player.DefeatCause.HAZARD:
 			status_label.text = "ШИПЫ  /  ПЕРЕЗАПУСК..."
 		_:

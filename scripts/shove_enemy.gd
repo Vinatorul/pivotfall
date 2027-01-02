@@ -97,7 +97,7 @@ func _physics_process(delta: float) -> void:
 			State.RECOVERY:
 				_process_recovery(delta)
 
-	move_and_slide()
+	LiquidZone.move_actor(self)
 
 	if is_on_wall():
 		if state == State.LUNGE:
