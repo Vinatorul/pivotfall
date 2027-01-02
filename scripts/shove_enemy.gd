@@ -97,9 +97,10 @@ func _physics_process(delta: float) -> void:
 			State.RECOVERY:
 				_process_recovery(delta)
 
+	var incoming := velocity
 	LiquidZone.move_actor(self)
-
-	if is_on_wall():
+	var bounced_off_wall := BouncySurface.bounce(self, incoming, receive_impulse)
+	if is_on_wall() and not bounced_off_wall:
 		if state == State.LUNGE:
 			_begin_recovery()
 		elif state == State.PATROL:

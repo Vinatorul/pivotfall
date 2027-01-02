@@ -135,6 +135,7 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 		_discard_placements(placements)
 		return _failure(link_result["errors"])
 
+	_configure_borders(arena, data["canvas"])
 	for placement: Dictionary in placements:
 		var parent := placement["parent"] as Node
 		var node := placement["node"] as Node
@@ -147,6 +148,14 @@ static func build_into(arena: Node, data: Dictionary) -> Dictionary:
 		"errors": [] as Array[String],
 		"objects": objects_by_id,
 	}
+
+
+static func _configure_borders(arena: Node, canvas: Dictionary) -> void:
+	for key: String in LEVEL_OBJECT_CATALOG.BOUNCY_BORDERS:
+		if canvas.get(key, false):
+			var wall := arena.get_node("Geometry/" + LEVEL_OBJECT_CATALOG.BOUNCY_BORDERS[key])
+			var collision := wall.get_node("CollisionShape2D") as CollisionShape2D
+			BouncySurface.attach(wall, collision.shape.get_rect())
 
 
 static func _spike_hit(body: Node2D, spike: SpikeTrap, resolver: Callable) -> void:
@@ -185,6 +194,10 @@ static func _create_object(definition: Dictionary) -> Dictionary:
 		_configure_rect_object(node, definition)
 	else:
 		_configure_point_object(node, definition)
+	if definition.get("bouncy", false):
+		var rect := LEVEL_OBJECT_CATALOG.object_rect(definition)
+		rect.position -= node.position
+		BouncySurface.attach(node, rect)
 	var actor := LEVEL_OBJECT_CATALOG.is_in_category(type, LEVEL_OBJECT_CATALOG.Category.ACTOR)
 	return _object_success(node, "actors" if actor else "geometry")
 

@@ -57,6 +57,7 @@ const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through", "ice
 const SIMPLE_RECT_KEYS := ["id", "type", "rect"]
 const POINT_KEYS := ["id", "type", "position", "size"]
 const TOGGLE_KEYS := ["id", "type", "rect", "starts_active"]
+const SUPPORT_KEYS := ["bouncy"]
 const PRESSURE_PLATE_KEYS := [
 	"id",
 	"type",
@@ -248,7 +249,8 @@ static func _validate_canvas(raw: Variant, errors: Array[String]) -> Dictionary:
 		return {"ok": false, "data": {}}
 
 	var canvas: Dictionary = raw
-	_reject_unknown_keys(canvas, CANVAS_KEYS, "root.canvas", errors)
+	var borders := OBJECT_CATALOG.BOUNCY_BORDERS.keys()
+	_reject_unknown_keys(canvas, CANVAS_KEYS + borders, "root.canvas", errors)
 	var error_count_before := errors.size()
 	var width: Variant = null
 	var height: Variant = null
@@ -299,17 +301,13 @@ static func _validate_canvas(raw: Variant, errors: Array[String]) -> Dictionary:
 			"root.canvas.grid_size must not exceed the canvas dimensions."
 		)
 
+	var data := {"width": width, "height": height, "grid_size": grid_size}
+	for key: String in borders:
+		if _read_boolean(canvas.get(key, false), "root.canvas." + key, errors):
+			data[key] = true
 	if errors.size() != error_count_before:
 		return {"ok": false, "data": {}}
-
-	return {
-		"ok": true,
-		"data": {
-			"width": width,
-			"height": height,
-			"grid_size": grid_size,
-		},
-	}
+	return {"ok": true, "data": data}
 
 
 static func _validate_object(
@@ -330,6 +328,8 @@ static func _validate_object(
 		return {"ok": false, "data": {}}
 	var object_type: String = object["type"]
 	var data := {"id": object_id, "type": object_type}
+	if object.has("bouncy") and _read_boolean(object["bouncy"], path + ".bouncy", errors):
+		data["bouncy"] = true
 	if OBJECT_CATALOG.is_in_category(object_type, OBJECT_CATALOG.Category.POINT):
 		_read_point(object, data, path, canvas_size, errors)
 	elif object_type == OBJECT_CATALOG.TYPE_PRESSURE_PLATE:
@@ -362,12 +362,12 @@ static func _read_rect(
 ) -> void:
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_SOLID_RECT:
-			_reject_unknown_keys(object, SOLID_RECT_KEYS, path, errors)
+			_reject_unknown_keys(object, SOLID_RECT_KEYS + SUPPORT_KEYS, path, errors)
 			_read_solid_flags(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_SPIKE_TRAP, OBJECT_CATALOG.TYPE_WATER, OBJECT_CATALOG.TYPE_LAVA:
 			_reject_unknown_keys(object, SIMPLE_RECT_KEYS, path, errors)
 		_:
-			_reject_unknown_keys(object, TOGGLE_KEYS, path, errors)
+			_reject_unknown_keys(object, TOGGLE_KEYS + SUPPORT_KEYS, path, errors)
 			data["starts_active"] = _read_boolean(
 				object.get("starts_active", true), path + ".starts_active", errors
 			)
@@ -405,6 +405,8 @@ static func _read_point(
 	object: Dictionary, data: Dictionary, path: String, canvas_size: Vector2i, errors: Array[String]
 ) -> void:
 	var keys := POINT_KEYS.duplicate()
+	if OBJECT_CATALOG.is_in_category(data["type"], OBJECT_CATALOG.Category.SUPPORT):
+		keys.append_array(SUPPORT_KEYS)
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_PATROL_ENEMY, OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
 			_read_patrol_settings(object, data, keys, path, errors)

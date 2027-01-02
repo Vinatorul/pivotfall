@@ -654,6 +654,12 @@ func _connect_ui() -> void:
 	_connect_metadata_field(title_edit, "title")
 	_connect_metadata_field(objective_edit, "objective")
 	_connect_metadata_field(clear_message_edit, "clear_message")
+	for key: String in LEVEL_OBJECT_CATALOG.BOUNCY_BORDERS:
+		_border_toggle(key).toggled.connect(draft.set_bouncy_border.bind(key))
+
+
+func _border_toggle(key: String) -> CheckButton:
+	return settings_panel.get_node("BouncyBorders/" + LEVEL_OBJECT_CATALOG.BOUNCY_BORDERS[key])
 
 
 func _connect_metadata_field(field: LineEdit, key: String) -> void:
@@ -698,6 +704,8 @@ func _sync_metadata_fields(document: Dictionary) -> void:
 		objective_edit.text = str(document.get("objective", ""))
 	if not clear_message_edit.has_focus():
 		clear_message_edit.text = str(document.get("clear_message", ""))
+	for key: String in LEVEL_OBJECT_CATALOG.BOUNCY_BORDERS:
+		_border_toggle(key).set_pressed_no_signal(document["canvas"].get(key, false))
 	syncing_ui = false
 
 
@@ -2004,11 +2012,25 @@ func _rebuild_inspector() -> void:
 	var tool_button := _palette_button_for_tool(_object_tool(object))
 	inspector_title.text = tool_button.text.substr(3) if tool_button != null else "Объект"
 	$EditorView/InspectorPanel/Details.text = "ID: %s\nТип: %s" % [object["id"], object["type"]]
+	if LEVEL_OBJECT_CATALOG.is_in_category(object["type"], LEVEL_OBJECT_CATALOG.Category.SUPPORT):
+		_add_bouncy_property(object)
 	if object.has("rect"):
 		_add_rect_object_properties(object)
 	else:
 		_add_point_properties(object)
 	syncing_ui = false
+
+
+func _add_bouncy_property(object: Dictionary) -> void:
+	var target_id: String = object["id"]
+	var row := _make_property_row("ПРУЖИНИТ")
+	var toggle := CheckButton.new()
+	toggle.button_pressed = object.get("bouncy", false)
+	toggle.tooltip_text = "Игрок и враги отскакивают от этой поверхности."
+	toggle.toggled.connect(
+		func(enabled: bool) -> void: draft.update_object(target_id, {"bouncy": enabled})
+	)
+	row.add_child(toggle)
 
 
 func _add_point_properties(object: Dictionary) -> void:

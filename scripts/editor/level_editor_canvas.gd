@@ -593,21 +593,17 @@ func _draw_grid(view_rect: Rect2) -> void:
 
 
 func _draw_fixed_geometry(view_rect: Rect2) -> void:
-	var fixed_rects := [
-		Rect2(0.0, 0.0, LOGICAL_SIZE.x, FIXED_BORDER_SIZE),
-		Rect2(0.0, 0.0, FIXED_BORDER_SIZE, LOGICAL_SIZE.y),
-		Rect2(
-			LOGICAL_SIZE.x - FIXED_BORDER_SIZE,
-			0.0,
-			FIXED_BORDER_SIZE,
-			LOGICAL_SIZE.y
-		),
-	]
-	for rect: Rect2 in fixed_rects:
-		draw_rect(
-			_logical_rect_to_local(rect, view_rect),
-			COLOR_FIXED_GEOMETRY
-		)
+	var right := LOGICAL_SIZE.x - FIXED_BORDER_SIZE
+	var fixed_rects := {
+		"bouncy_ceiling": Rect2(0.0, 0.0, LOGICAL_SIZE.x, FIXED_BORDER_SIZE),
+		"bouncy_left_wall": Rect2(0.0, 0.0, FIXED_BORDER_SIZE, LOGICAL_SIZE.y),
+		"bouncy_right_wall": Rect2(right, 0.0, FIXED_BORDER_SIZE, LOGICAL_SIZE.y),
+	}
+	for key: String in fixed_rects:
+		var rect := _logical_rect_to_local(fixed_rects[key], view_rect)
+		draw_rect(rect, COLOR_FIXED_GEOMETRY)
+		if _document.get("canvas", {}).get(key, false):
+			BouncySurface.draw_springs(self, rect, _canvas_scale(), 1.0)
 
 
 func _draw_links(view_rect: Rect2) -> void:
@@ -729,8 +725,17 @@ func _draw_object(object: Dictionary, view_rect: Rect2, alpha: float, ghost: boo
 	var object_type := str(object["type"])
 	if _is_rect_type(object_type):
 		_draw_rect_object(object, view_rect, alpha)
-		return
+	else:
+		_draw_point_object(object, view_rect, alpha, ghost)
+	if object.get("bouncy", false):
+		var rect := _logical_rect_to_local(LEVEL_OBJECT_CATALOG.object_rect(object), view_rect)
+		if not object.get("starts_active", true):
+			alpha *= 0.35
+		BouncySurface.draw_springs(self, rect, _canvas_scale(), alpha)
 
+
+func _draw_point_object(object: Dictionary, view_rect: Rect2, alpha: float, ghost: bool) -> void:
+	var object_type := str(object["type"])
 	var object_id := str(object.get("id", ""))
 	var moving := _drag_kind == TOOL_SELECT and _drag_moved and _drag_object_id == object_id
 	var preview := ghost or (not object_id.is_empty() and object_id == _selected_id and not moving)

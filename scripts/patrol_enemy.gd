@@ -167,15 +167,15 @@ func _physics_process(delta: float) -> void:
 			_start_patrol_turn_visual()
 		velocity.x = patrol_direction * patrol_speed
 
+	var incoming := velocity
 	LiquidZone.move_actor(self)
-
 	if variant_id == "crush_only":
 		_check_platform_crush()
-	if is_on_wall():
+	var bounced_off_wall := BouncySurface.bounce(self, incoming, _apply_knockback)
+	if is_on_wall() and not bounced_off_wall:
 		_turn_around()
 		if not was_processing_knockback:
 			_start_patrol_turn_visual()
-
 	_update_patrol_animation(delta, was_processing_knockback)
 
 
@@ -226,6 +226,10 @@ func receive_impulse(impulse: Vector2, from_shooter := false) -> void:
 	if variant_id == "sniper_only" and not from_shooter:
 		return
 	_shot_knockback = from_shooter
+	_apply_knockback(impulse)
+
+
+func _apply_knockback(impulse: Vector2) -> void:
 	patrol_knockback_visual_direction = (
 		signf(impulse.x)
 		if not is_zero_approx(impulse.x)

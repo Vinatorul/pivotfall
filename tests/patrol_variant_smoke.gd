@@ -19,6 +19,7 @@ func _run() -> void:
 	await _test_player_projectile()
 	await _test_unassisted_fall()
 	await _test_lift(LIFT, [360, 478], true)
+	await _test_lift(LIFT.merged({"bouncy": true}), [360, 478], true)
 	await _test_lift(LIFT, [360, 302], false)
 	await _test_lift(LIFT.merged({"travel_distance": 120}), [360, 478], false)
 	await _test_lift(LIFT.merged({"travel_distance": 121}), [360, 478], true)

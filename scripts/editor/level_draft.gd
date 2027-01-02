@@ -53,6 +53,17 @@ func set_root_value(key: String, value: Variant) -> bool:
 	return _apply(next)
 
 
+func set_bouncy_border(enabled: bool, key: String) -> bool:
+	if key not in LevelObjectCatalog.BOUNCY_BORDERS:
+		return false
+	var next := _data.duplicate(true)
+	if enabled:
+		next["canvas"][key] = true
+	else:
+		next["canvas"].erase(key)
+	return _apply(next)
+
+
 func add_object(definition: Dictionary) -> bool:
 	if definition.is_empty():
 		return false
@@ -85,7 +96,7 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		object[key] = values[key]
 	if values.has("duration_seconds") and values["duration_seconds"] == null:
 		object.erase("duration_seconds")
-	for flag: String in ["shoot_through", "ice"]:
+	for flag: String in ["shoot_through", "ice", "bouncy"]:
 		if object.get(flag) == false:
 			object.erase(flag)
 	if LevelObjectCatalog.is_lift(object["type"]):

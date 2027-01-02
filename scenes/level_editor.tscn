@@ -137,7 +137,7 @@ offset_right = 550.0
 offset_bottom = 32.0
 text = "Параметры"
 focus_mode = 0
-tooltip_text = "Название, цель, ID и текст завершения"
+tooltip_text = "Название, цель, ID, текст завершения и пружинящие границы"
 
 
 [node name="HelpButton" type="Button" parent="EditorView/Toolbar"]
@@ -733,7 +733,7 @@ layout_mode = 0
 offset_left = 120.0
 offset_top = 64.0
 offset_right = 840.0
-offset_bottom = 488.0
+offset_bottom = 532.0
 visible = false
 color = Color(0.075, 0.098, 0.165, 1)
 
@@ -839,12 +839,40 @@ offset_right = 700.0
 offset_bottom = 362.0
 select_all_on_focus = true
 
+[node name="BouncyBorders" type="HBoxContainer" parent="EditorView/PanelHost/SettingsPanel"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 374.0
+offset_right = 700.0
+offset_bottom = 408.0
+theme_override_constants/separation = 20
+
+[node name="Label" type="Label" parent="EditorView/PanelHost/SettingsPanel/BouncyBorders"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Пружинящие границы"
+
+[node name="LeftWall" type="CheckButton" parent="EditorView/PanelHost/SettingsPanel/BouncyBorders"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Левая стена"
+
+[node name="Ceiling" type="CheckButton" parent="EditorView/PanelHost/SettingsPanel/BouncyBorders"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Потолок"
+
+[node name="RightWall" type="CheckButton" parent="EditorView/PanelHost/SettingsPanel/BouncyBorders"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Правая стена"
+
 [node name="NoticeButton" type="Button" parent="EditorView/PanelHost/SettingsPanel"]
 layout_mode = 0
 offset_left = 20.0
-offset_top = 376.0
+offset_top = 420.0
 offset_right = 700.0
-offset_bottom = 404.0
+offset_bottom = 448.0
 theme_override_font_sizes/font_size = 13
 text = "Enter или выход из поля — применить. ID: латинские буквы, цифры и _."
 

@@ -308,10 +308,12 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor() and not accepted_jump:
 		velocity.y = minf(velocity.y + gravity * delta, maximum_fall_speed)
 
+	var incoming := velocity
 	var landing_speed := maxf(velocity.y, 0.0)
 	LiquidZone.move_actor(self)
 	if is_on_floor():
 		air_jump_available = has_double_jump
+	BouncySurface.bounce(self, incoming, receive_impulse)
 	_update_locomotion_animation(
 		delta,
 		was_grounded,

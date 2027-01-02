@@ -114,7 +114,6 @@ func _physics_process(delta: float) -> void:
 			_begin_cooldown()
 
 		velocity.x = move_toward(velocity.x, 0.0, knockback_drag * delta)
-
 		match state:
 			State.READY:
 				if _can_begin_aim():
@@ -124,7 +123,9 @@ func _physics_process(delta: float) -> void:
 			State.COOLDOWN:
 				_process_cooldown(delta)
 
+	var incoming := velocity
 	LiquidZone.move_actor(self)
+	BouncySurface.bounce(self, incoming, receive_impulse)
 	_update_shooter_animation(delta)
 
 
