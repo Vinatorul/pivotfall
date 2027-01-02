@@ -18,7 +18,7 @@ func _run() -> void:
 	await process_frame
 	await _test_ice()
 	_test_liquids()
-	await _test_piston()
+	await _test_upward_lift()
 	await _test_playtest()
 	editor.free()
 	if failures.is_empty():
@@ -67,34 +67,35 @@ func _test_liquids() -> void:
 	editor._redo()
 
 
-func _test_piston() -> void:
-	_key(KEY_T)
-	_expect(editor.piston_button.button_pressed, "Piston shortcut did not select the tool.")
+func _test_upward_lift() -> void:
+	_key(KEY_9)
+	_expect(editor.lift_button.button_pressed, "Lift shortcut did not select the tool.")
 	MOUSE.press(editor.canvas, Vector2(680, 300))
 	_key(KEY_Q)
 	await process_frame
 	var options := _options("TRAVEL")
-	_expect(options.item_count == 4, "Piston does not offer four directions.")
+	_expect(options.item_count == 4, "Lift does not offer four directions.")
 	for index in options.item_count:
 		if options.get_item_metadata(index) == "up":
 			options.item_selected.emit(index)
 			break
 	MOUSE.drag(editor.canvas, Vector2(680, 164), Vector2(680, 0))
-	var piston := editor.draft.find_object(editor.selected_id)
+	var lift := editor.draft.find_object(editor.selected_id)
 	_expect(
-		piston.type == "piston" and piston.get("travel_direction") == "up", "Lost upward travel."
+		lift.type == "vertical_platform" and lift.get("travel_direction") == "up",
+		"Lost upward travel."
 	)
-	_expect(piston.get("travel_distance") == 258, "Upward stop did not clamp at the ceiling.")
-	var corridor := editor.canvas._bounds_for_object(piston)
-	_expect(corridor == Rect2(640, 32, 80, 278), "Piston corridor missed its upper stop.")
+	_expect(lift.get("travel_distance") == 258, "Upward stop did not clamp at the ceiling.")
+	var corridor := editor.canvas._bounds_for_object(lift)
+	_expect(corridor == Rect2(640, 32, 80, 278), "Lift corridor missed its upper stop.")
 	editor._undo()
-	_expect(not editor.draft.find_object(piston.id).has("travel_distance"), "Lost default stroke.")
+	_expect(not editor.draft.find_object(lift.id).has("travel_distance"), "Lost default stroke.")
 	editor.pressure_plate_button.pressed.emit()
 	MOUSE.drag(editor.canvas, Vector2(240, 460), Vector2(320, 480))
 	var target := editor.canvas._hit_test_link_target(Vector2(680, 220))
 	editor._on_link_target_requested(target.get("id", ""))
 	var plate := editor.draft.find_object(editor.selected_id)
-	_expect(plate.get("target_id") == piston.id, "Plate could not target the piston.")
+	_expect(plate.get("target_id") == lift.id, "Plate could not target the lift.")
 
 
 func _test_playtest() -> void:

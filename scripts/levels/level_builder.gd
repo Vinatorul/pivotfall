@@ -47,7 +47,6 @@ const OBJECT_SCENES := {
 	LEVEL_OBJECT_CATALOG.TYPE_SHOVE_ENEMY: SHOVE_ENEMY_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_SHOOTER_ENEMY: SHOOTER_ENEMY_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM: CATAPULT_PLATFORM_SCENE,
-	LEVEL_OBJECT_CATALOG.TYPE_PISTON: VERTICAL_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM: VERTICAL_PLATFORM_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_DOUBLE_JUMP_PICKUP: UPGRADE_SCENE,
 	LEVEL_OBJECT_CATALOG.TYPE_ARMOR_PICKUP: UPGRADE_SCENE,
@@ -236,7 +235,6 @@ static func _configure_point_object(node: Node2D, definition: Dictionary) -> voi
 		node.upgrade_type = type
 		node.duration_seconds = definition.get("duration_seconds", INF)
 	if node is VerticalPlatform:
-		node.is_piston = type == LEVEL_OBJECT_CATALOG.TYPE_PISTON
 		node.travel_offset = LEVEL_OBJECT_CATALOG.lift_offset(definition)
 	if type == LEVEL_OBJECT_CATALOG.TYPE_PATROL_ENEMY:
 		(node as PatrolEnemy).patrol_speed = float(definition["speed"])
