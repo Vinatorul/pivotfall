@@ -53,8 +53,8 @@ const ROOT_KEYS := [
 	"objects",
 ]
 const CANVAS_KEYS := ["width", "height", "grid_size"]
-const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through"]
-const SPIKE_TRAP_KEYS := ["id", "type", "rect"]
+const SOLID_RECT_KEYS := ["id", "type", "rect", "one_way", "shoot_through", "ice"]
+const SIMPLE_RECT_KEYS := ["id", "type", "rect"]
 const POINT_KEYS := ["id", "type", "position", "size"]
 const TOGGLE_KEYS := ["id", "type", "rect", "starts_active"]
 const PRESSURE_PLATE_KEYS := [
@@ -364,8 +364,8 @@ static func _read_rect(
 		OBJECT_CATALOG.TYPE_SOLID_RECT:
 			_reject_unknown_keys(object, SOLID_RECT_KEYS, path, errors)
 			_read_solid_flags(object, data, path, errors)
-		OBJECT_CATALOG.TYPE_SPIKE_TRAP:
-			_reject_unknown_keys(object, SPIKE_TRAP_KEYS, path, errors)
+		OBJECT_CATALOG.TYPE_SPIKE_TRAP, OBJECT_CATALOG.TYPE_WATER, OBJECT_CATALOG.TYPE_LAVA:
+			_reject_unknown_keys(object, SIMPLE_RECT_KEYS, path, errors)
 		_:
 			_reject_unknown_keys(object, TOGGLE_KEYS, path, errors)
 			data["starts_active"] = _read_boolean(
@@ -381,7 +381,7 @@ static func _read_rect(
 	if data["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP:
 		_validate_spike_trap_playfield_bounds(rect, data["id"], errors)
 	elif data["type"] != OBJECT_CATALOG.TYPE_SOLID_RECT:
-		_validate_toggle_platform_playfield_bounds(rect, data["id"], errors)
+		_validate_rect_playfield_bounds(rect, data["id"], errors)
 
 
 static func _read_solid_flags(
@@ -395,6 +395,10 @@ static func _read_solid_flags(
 		errors.append("%s cannot be both one_way and shoot_through." % path)
 	if shoot_through:
 		data["shoot_through"] = true
+	if _read_boolean(object.get("ice", false), path + ".ice", errors):
+		if data["one_way"] or shoot_through:
+			errors.append("%s cannot combine ice with one_way or shoot_through." % path)
+		data["ice"] = true
 
 
 static func _read_point(
@@ -404,7 +408,7 @@ static func _read_point(
 	match data["type"]:
 		OBJECT_CATALOG.TYPE_PATROL_ENEMY, OBJECT_CATALOG.TYPE_SHOVE_ENEMY:
 			_read_patrol_settings(object, data, keys, path, errors)
-		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM, OBJECT_CATALOG.TYPE_PISTON:
 			keys.append_array(["travel_direction", "travel_distance"])
 			_read_lift_travel(object, data, path, errors)
 		OBJECT_CATALOG.TYPE_CATAPULT_PLATFORM:
@@ -442,8 +446,10 @@ static func _read_lift_travel(
 	object: Dictionary, data: Dictionary, path: String, errors: Array[String]
 ) -> void:
 	var direction: Variant = object.get("travel_direction", "down")
-	if direction not in OBJECT_CATALOG.LIFT_DIRECTIONS:
-		errors.append("%s.travel_direction must be down, left or right." % path)
+	var piston: bool = data["type"] == OBJECT_CATALOG.TYPE_PISTON
+	if direction not in OBJECT_CATALOG.LIFT_DIRECTIONS or (direction == "up" and not piston):
+		var choices := "up, down, left or right" if piston else "down, left or right"
+		errors.append("%s.travel_direction must be %s." % [path, choices])
 	elif direction != "down":
 		data["travel_direction"] = direction
 	if object.has("travel_distance"):
@@ -485,7 +491,7 @@ static func _validate_point_playfield(data: Dictionary, errors: Array[String]) -
 				errors.append(
 					"Object '%s' bounds must fit inside the runtime playfield." % data["id"]
 				)
-		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM, OBJECT_CATALOG.TYPE_PISTON:
 			if not PLAYFIELD.encloses(_lift_clearance(data, 0.0)):
 				errors.append(
 					"Object '%s' travel must fit inside the runtime playfield." % data["id"]
@@ -589,7 +595,7 @@ static func _read_pressure_plate_rect(
 	if rect == null:
 		return null
 	_validate_rect_bounds(rect, canvas_size, path, errors)
-	_validate_toggle_platform_playfield_bounds(rect, str(object.get("id", "")), errors)
+	_validate_rect_playfield_bounds(rect, str(object.get("id", "")), errors)
 	return rect
 
 
@@ -700,7 +706,7 @@ static func _validate_radial_playfield_bounds(
 		)
 
 
-static func _validate_toggle_platform_playfield_bounds(
+static func _validate_rect_playfield_bounds(
 	rect: Array,
 	object_id: String,
 	errors: Array[String]
@@ -754,27 +760,27 @@ static func _collect_vertical_platform_warnings(
 	var headroom := OBJECT_CATALOG.passenger_height(objects) + 1.0
 	for lift_index in objects.size():
 		var lift: Dictionary = objects[lift_index]
-		if lift["type"] != OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+		if not OBJECT_CATALOG.is_lift(lift["type"]):
 			continue
+		var label := "Piston" if lift["type"] == OBJECT_CATALOG.TYPE_PISTON else "Lift"
 		var deck := OBJECT_CATALOG.object_rect(lift)
 		var clearance := _lift_clearance(lift, headroom)
 		if clearance.position.y < PLAYFIELD_TOP:
-			warnings.append(
-				"Lift '%s' has insufficient passenger clearance below the ceiling." % lift["id"]
-			)
+			var warning := "%s '%s' has insufficient passenger clearance below the ceiling."
+			warnings.append(warning % [label, lift["id"]])
 		for other_index in objects.size():
 			var other: Dictionary = objects[other_index]
-			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM and other_index <= lift_index:
+			if OBJECT_CATALOG.is_lift(other["type"]) and other_index <= lift_index:
 				continue
 			var other_rect := _mechanism_collision_rect(other)
-			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			if OBJECT_CATALOG.is_lift(other["type"]):
 				other_rect = _lift_clearance(other, headroom)
 			if not other_rect.has_area() or not clearance.intersects(other_rect):
 				continue
 			var spikes: bool = other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP
 			if spikes and OBJECT_CATALOG.spikes_on_surface(other_rect, deck):
 				continue
-			var message := "Lift '%s' clearance corridor overlaps %s '%s'."
+			var message := label + " '%s' clearance corridor overlaps %s '%s'."
 			message += " Passengers may hit the spikes." if spikes else " Passengers may get stuck."
 			warnings.append(message % [lift["id"], other["type"], other["id"]])
 
@@ -792,7 +798,7 @@ static func _validate_spike_trap_placements(
 			if other["type"] == OBJECT_CATALOG.TYPE_SPIKE_TRAP and other_index <= spike_index:
 				continue
 			var bounds := _mechanism_collision_rect(other)
-			if other["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+			if OBJECT_CATALOG.is_lift(other["type"]):
 				if OBJECT_CATALOG.spikes_on_surface(spike_rect, bounds):
 					continue
 				bounds = bounds.grow_side(SIDE_TOP, 1.0)
@@ -895,10 +901,14 @@ static func _validate_pressure_target_state(
 	target: Dictionary,
 	errors: Array[String]
 ) -> void:
-	if target["type"] == OBJECT_CATALOG.TYPE_VERTICAL_PLATFORM:
+	if OBJECT_CATALOG.is_lift(target["type"]):
 		if not plate["active_while_pressed"]:
+			var label := "piston" if target["type"] == OBJECT_CATALOG.TYPE_PISTON else "lift"
 			errors.append(
-				"Pressure plate '%s' active_while_pressed must be true for a lift." % plate["id"]
+				(
+					"Pressure plate '%s' active_while_pressed must be true for a %s."
+					% [plate["id"], label]
+				)
 			)
 		return
 	var expected := not bool(plate["active_while_pressed"])
@@ -1053,7 +1063,7 @@ static func _collect_warnings(
 			OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.HINGE_TARGET)
 			and not targeted_platforms.has(object["id"])
 		):
-			var label := "Lift"
+			var label := "Piston" if object["type"] == OBJECT_CATALOG.TYPE_PISTON else "Lift"
 			if object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_PLATFORM:
 				label = "Toggle platform"
 			elif object["type"] == OBJECT_CATALOG.TYPE_TOGGLE_WALL:
@@ -1074,6 +1084,8 @@ static func _lift_clearance(object: Dictionary, height: float) -> Rect2:
 
 
 static func _mechanism_collision_rect(object: Dictionary) -> Rect2:
+	if object["type"] in [OBJECT_CATALOG.TYPE_WATER, OBJECT_CATALOG.TYPE_LAVA]:
+		return Rect2()
 	if (
 		object.has("rect")
 		or OBJECT_CATALOG.is_in_category(object["type"], OBJECT_CATALOG.Category.SUPPORT)

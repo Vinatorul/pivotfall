@@ -83,9 +83,10 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 		if key in ["id", "type"]:
 			continue
 		object[key] = values[key]
-	if object.get("shoot_through") == false:
-		object.erase("shoot_through")
-	if object["type"] == LevelObjectCatalog.TYPE_VERTICAL_PLATFORM:
+	for flag: String in ["shoot_through", "ice"]:
+		if object.get(flag) == false:
+			object.erase(flag)
+	if LevelObjectCatalog.is_lift(object["type"]):
 		_omit_lift_defaults(object)
 	if values.has("launch_impulse") and not values.has("landing_y"):
 		object.erase("landing_y")

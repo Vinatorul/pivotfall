@@ -124,7 +124,7 @@ func _physics_process(delta: float) -> void:
 			State.COOLDOWN:
 				_process_cooldown(delta)
 
-	move_and_slide()
+	LiquidZone.move_actor(self)
 	_update_shooter_animation(delta)
 
 

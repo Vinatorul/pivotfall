@@ -102,7 +102,7 @@ func _physics_process(delta: float) -> void:
 			_start_patrol_turn_visual()
 		velocity.x = patrol_direction * patrol_speed
 
-	move_and_slide()
+	LiquidZone.move_actor(self)
 
 	if is_on_wall():
 		_turn_around()

@@ -45,7 +45,8 @@ func _test_catalog_contract() -> void:
 			targets.has(CATALOG.TYPE_TOGGLE_PLATFORM)
 			and targets.has(CATALOG.TYPE_TOGGLE_WALL)
 			and targets.has(CATALOG.TYPE_VERTICAL_PLATFORM)
-			and targets.size() == 3
+			and targets.has(CATALOG.TYPE_PISTON)
+			and targets.size() == 4
 		),
 		"Pressure-target category drifted: %s" % [targets]
 	)

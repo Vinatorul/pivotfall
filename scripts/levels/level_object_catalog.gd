@@ -2,12 +2,15 @@ class_name LevelObjectCatalog
 extends RefCounted
 
 const TYPE_SOLID_RECT: String = "solid_rect"
+const TYPE_WATER: String = "water"
+const TYPE_LAVA: String = "lava"
 const TYPE_SPIKE_TRAP: String = "spike_trap"
 const TYPE_PLAYER_SPAWN: String = "player_spawn"
 const TYPE_PATROL_ENEMY: String = "patrol_enemy"
 const TYPE_SHOVE_ENEMY: String = "shove_enemy"
 const TYPE_SHOOTER_ENEMY: String = "shooter_enemy"
 const TYPE_CATAPULT_PLATFORM: String = "catapult_platform"
+const TYPE_PISTON: String = "piston"
 const TYPE_VERTICAL_PLATFORM: String = "vertical_platform"
 const TYPE_DOUBLE_JUMP_PICKUP: String = "double_jump_pickup"
 const TYPE_TOGGLE_PLATFORM: String = "toggle_platform"
@@ -28,12 +31,15 @@ enum Category {
 
 const _SUPPORTED_TYPES: Array[String] = [
 	TYPE_SOLID_RECT,
+	TYPE_WATER,
+	TYPE_LAVA,
 	TYPE_SPIKE_TRAP,
 	TYPE_PLAYER_SPAWN,
 	TYPE_PATROL_ENEMY,
 	TYPE_SHOVE_ENEMY,
 	TYPE_SHOOTER_ENEMY,
 	TYPE_CATAPULT_PLATFORM,
+	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 	TYPE_DOUBLE_JUMP_PICKUP,
 	TYPE_TOGGLE_PLATFORM,
@@ -43,6 +49,8 @@ const _SUPPORTED_TYPES: Array[String] = [
 ]
 const _RECT_TYPES: Array[String] = [
 	TYPE_SOLID_RECT,
+	TYPE_WATER,
+	TYPE_LAVA,
 	TYPE_SPIKE_TRAP,
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
@@ -55,6 +63,7 @@ const _POINT_TYPES: Array[String] = [
 	TYPE_SHOVE_ENEMY,
 	TYPE_SHOOTER_ENEMY,
 	TYPE_CATAPULT_PLATFORM,
+	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 	TYPE_HINGE,
 ]
@@ -68,17 +77,20 @@ const _SUPPORT_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
 	TYPE_CATAPULT_PLATFORM,
+	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _HINGE_TARGET_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
 	TYPE_CATAPULT_PLATFORM,
+	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _PRESSURE_TARGET_TYPES: Array[String] = [
 	TYPE_TOGGLE_PLATFORM,
 	TYPE_TOGGLE_WALL,
+	TYPE_PISTON,
 	TYPE_VERTICAL_PLATFORM,
 ]
 const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
@@ -88,10 +100,13 @@ const _ACTOR_HALF_EXTENTS: Dictionary[String, Vector2i] = {
 	TYPE_SHOOTER_ENEMY: Vector2i(17, 19),
 }
 const LIFT_TRAVEL := 136.0
-const LIFT_DIRECTIONS := {"down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
+const LIFT_DIRECTIONS := {
+	"down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT, "up": Vector2.UP
+}
 const CATAPULT_CLEARANCE := 52.0
 const _POINT_SIZES := {
 	TYPE_CATAPULT_PLATFORM: Vector2(180, 20),
+	TYPE_PISTON: Vector2(80, 20),
 	TYPE_VERTICAL_PLATFORM: Vector2(80, 20),
 	TYPE_DOUBLE_JUMP_PICKUP: Vector2(24, 24),
 	TYPE_HINGE: Vector2(36, 36),
@@ -164,6 +179,10 @@ static func object_rect(object: Dictionary) -> Rect2:
 	if object["type"] == TYPE_CATAPULT_PLATFORM:
 		offset.x = 0.0
 	return Rect2(Vector2(point[0], point[1]) - offset, dimensions)
+
+
+static func is_lift(type_id: String) -> bool:
+	return type_id == TYPE_VERTICAL_PLATFORM or type_id == TYPE_PISTON
 
 
 static func lift_offset(object: Dictionary) -> Vector2:
