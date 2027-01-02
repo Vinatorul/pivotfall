@@ -24,7 +24,7 @@ var outcome_generation := 0
 
 
 func _ready() -> void:
-	enemies_remaining = _count_arena_enemies()
+	enemies_remaining = _register_arena_enemies()
 	death_zone.body_entered.connect(_on_death_zone_body_entered)
 	_connect_player_defeat_signals()
 
@@ -53,11 +53,20 @@ func resolve_lethal_hazard(
 			return body.receive_lethal_hit(player_cause, effect_direction)
 		return false
 
-	if (
-		restart_scheduled
-		or not is_ancestor_of(body)
-		or not body.is_in_group("enemies")
-	):
+	if body is PatrolEnemy:
+		if player_cause == Player.DefeatCause.FALL and body.survives_fall():
+			if is_ancestor_of(body) and not restart_scheduled:
+				body.return_to_spawn()
+			return false
+		if body.variant_id == "crush_only":
+			return false
+		if player_cause == Player.DefeatCause.HAZARD and body.variant_id == "armored":
+			return false
+	return _eliminate_enemy(body, effect_direction)
+
+
+func _eliminate_enemy(body: Node2D, effect_direction: Vector2) -> bool:
+	if restart_scheduled or not is_ancestor_of(body) or not body.is_in_group("enemies"):
 		return false
 
 	var elimination_position := body.global_position
@@ -74,26 +83,15 @@ func resolve_lethal_hazard(
 	body.queue_free()
 	enemies_remaining = maxi(enemies_remaining - 1, 0)
 	var clears_arena := enemies_remaining == 0
-
 	if clears_arena:
 		status_label.text = clear_message
-		_schedule_outcome(
-			clear_restart_delay,
-			_should_advance_after_clear(),
-			Outcome.CLEAR
-		)
+		_schedule_outcome(clear_restart_delay, _should_advance_after_clear(), Outcome.CLEAR)
 		_begin_player_clear_celebration()
 
-	if (
-		is_instance_valid(hazard_feedback)
-		and hazard_feedback.has_method("play_elimination")
-	):
+	if is_instance_valid(hazard_feedback) and hazard_feedback.has_method("play_elimination"):
 		hazard_feedback.call("play_elimination", clears_arena)
 	_play_enemy_elimination_feedback(
-		elimination_position,
-		elimination_direction,
-		elimination_color,
-		clears_arena
+		elimination_position, elimination_direction, elimination_color, clears_arena
 	)
 	return true
 
@@ -216,10 +214,12 @@ func _reload_scene() -> void:
 	get_tree().reload_current_scene()
 
 
-func _count_arena_enemies() -> int:
+func _register_arena_enemies() -> int:
 	var count := 0
 	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
 		if is_ancestor_of(enemy):
+			if enemy is PatrolEnemy and enemy.variant_id == "crush_only":
+				enemy.crushed.connect(_eliminate_enemy)
 			count += 1
 	return count
 

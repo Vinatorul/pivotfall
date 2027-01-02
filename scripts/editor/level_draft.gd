@@ -88,6 +88,10 @@ func update_object(object_id: String, values: Dictionary) -> bool:
 			object.erase(flag)
 	if LevelObjectCatalog.is_lift(object["type"]):
 		_omit_lift_defaults(object)
+	elif (
+		object["type"] == LevelObjectCatalog.TYPE_PATROL_ENEMY and object.get("variant") == "normal"
+	):
+		object.erase("variant")
 	if values.has("launch_impulse") and not values.has("landing_y"):
 		object.erase("landing_y")
 	if LevelObjectCatalog.is_in_category(object["type"], LevelObjectCatalog.Category.SUPPORT):

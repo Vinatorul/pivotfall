@@ -1106,6 +1106,10 @@ func _refresh_inspector_hint() -> void:
 		)
 		inspector_hint.modulate = Color.WHITE
 		return
+	if selected.get("type", "") == TOOL_PATROL:
+		inspector_hint.text = PatrolEnemy.VARIANT_HINTS[selected.get("variant", "normal")]
+		inspector_hint.modulate = Color.WHITE
+		return
 	if selected.get("type", "") in [TOOL_SHOVE, TOOL_SHOOTER, TOOL_CATAPULT]:
 		_show_behavior_hint(selected)
 		return
@@ -2012,6 +2016,7 @@ func _add_point_properties(object: Dictionary) -> void:
 		TOOL_PATROL:
 			_add_numeric_property("SPEED", "speed", object["speed"], true)
 			_add_direction_property(int(object["direction"]))
+			_add_patrol_variant_property(object.get("variant", "normal"))
 		TOOL_SHOVE:
 			_add_direction_property(int(object["direction"]))
 		TOOL_LIFT, TOOL_PISTON:
@@ -2132,6 +2137,26 @@ func _add_numeric_property(
 	)
 	field.focus_exited.connect(func() -> void: _commit_object_property(field, key, target_id))
 	row.add_child(field)
+
+
+func _add_patrol_variant_property(current: String) -> void:
+	var target_id := selected_id
+	var row := _make_property_row("ВАРИАНТ")
+	var options := OptionButton.new()
+	options.add_theme_font_size_override("font_size", 14)
+	for kind: String in LEVEL_OBJECT_CATALOG.PATROL_VARIANTS:
+		var index := options.item_count
+		options.add_item(LEVEL_OBJECT_CATALOG.PATROL_VARIANTS[kind])
+		options.set_item_metadata(index, kind)
+		if kind == current:
+			options.select(index)
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.item_selected.connect(
+		func(index: int) -> void:
+			if not syncing_ui:
+				draft.update_object(target_id, {"variant": options.get_item_metadata(index)})
+	)
+	row.add_child(options)
 
 
 func _add_direction_property(current: int, key := "direction") -> void:

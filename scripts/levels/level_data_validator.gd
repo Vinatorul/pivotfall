@@ -437,7 +437,12 @@ static func _read_patrol_settings(
 		object.get("direction", DEFAULT_PATROL_DIRECTION), path + ".direction", errors
 	)
 	if data["type"] == OBJECT_CATALOG.TYPE_PATROL_ENEMY:
-		keys.append("speed")
+		keys.append_array(["speed", "variant"])
+		var kind: Variant = object.get("variant", "normal")
+		if not kind is String or kind not in OBJECT_CATALOG.PATROL_VARIANTS:
+			errors.append("%s.variant must be a supported patrol variant." % path)
+		elif kind != "normal":
+			data["variant"] = kind
 		var speed: Variant = object.get("speed", DEFAULT_PATROL_SPEED)
 		data["speed"] = _read_finite_number(speed, path + ".speed", errors, 0.0, MAX_PATROL_SPEED)
 
